@@ -43,7 +43,9 @@ juce::StringArray RefTuneAudioProcessor::getScaleNames()
 
 juce::StringArray RefTuneAudioProcessor::getPresetNames()
 {
-    return { "Natural", "Pop", "R&B", "Trap — Hard", "Soft", "Robot", "Custom" };
+    juce::StringArray names { "Natural", "Pop", "R&B", "Trap - Hard", "Soft", "Robot", "Custom" };
+    names.set (3, juce::String::fromUTF8 ("Trap — Hard"));
+    return names;
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout RefTuneAudioProcessor::createParameterLayout()

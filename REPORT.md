@@ -33,3 +33,15 @@
 - Git: локальные коммиты этапа 0–1 (f69ac92) и этапа 2; remote не настроен, push не делался. → V (`git log --oneline`)
 - НЕ проверено: тест на реальном голосе (качество, артефакты на согласных, Retune/Коррекция на слух) и загрузка/работа в FL Studio 2026 — нужны запись голоса и FL. → U
 - Ограничения v1: монофонический вокал, диапазон 60–1000 Гц, задержка ~40 мс (FL компенсирует через PDC), Формант/Тепло/Воздух/Компресс пока не подключены (этап 3).
+
+## 2026-12-21 — плагин добавлен и открыт в FL Studio 2026, фикс русского UI
+- Доступ к FL: процесс FL64 pid 15180 (окно «FL Studio 2026»), Plugin Manager v1.8.1.5654; управление GUI через PowerShell + P/Invoke (`tools\ui.ps1`), скриншоты в `build\shots\`. → V
+- Путь VST3 прописан в реестр FL: `HKCU\Software\Image-Line\Shared\Plugin search paths\List\3`: `path=D:\Admin\RefTune\dist\VST3\`, `selected=1`, `custom=1`, `plugclass=7` (VST3; при `plugclass=0` FL сканировал папку как VST и не видел VST3-бандл). → V (`Get-ItemProperty`)
+- Plugin Manager: «Find installed plugins» → 140 плагинов (было 139); лог: `[VST3] D:\Admin\RefTune\dist\VST3\RefTune.vst3\Contents\x86_64-win\RefTune.vst3` → `[verified from meta data] "RefTune"`; строка RefTune: status ok, VST3, 64, Effect, Vendor RefTune; создан `…\Plugin database\Installed\Effects\VST3\RefTune.fst`. → V (`pm_find2.png`, `PluginManager v1.8.1.5654.log`)
+- В FL выполнен Refresh plugin list (fast scan); RefTune появился в Plugin database → Installed → Effects → VST3; перетаскивание из браузера в Mixer - Master slot 1 загрузило плагин и открыло окно «RefTune (Master)». FL показывает `1868 samples / 42.36ms latency`, в редакторе «Задержка: 42 мс», «44 кГц · стерео». → V (`build\shots\reftune_in_fl.png`)
+- Исправлен баг кодировки русского UI (было «ÐŸÐµ…»): JUCE `String(const char*)` трактует байты >127 как Latin-1. В `PluginEditor.cpp` добавлен `utf8()` (`String::fromUTF8`), все русские литералы обёрнуты; в `PluginEditor.h` 5 кнопок/тумблеров переведены на `String::fromUTF8`; `PluginProcessor::getPresetNames()` ставит «Trap — Hard» через `String::fromUTF8`. → V
+- Пересборка: `cmake --build build --target RefTune_VST3` exit 0 (17:46:35); `build\...\RefTune.vst3` и `dist\VST3\...\RefTune.vst3` совпадают: 18 061 523 байт, sha256 `D11F0D56224DC101…`, moduleinfo Version 0.2.0; `RefTuneEngineTest` пересобран и прогнан: 33/33, exit 0. → V (`build\build_fix.log`, `build\test_run.log`)
+- Перезагрузка без закрытия FL: RefTune удалён из Master slot 1 (стрелка слева у слота → Delete… → Confirm OK), старый DLL разблокирован → новый файл скопирован в `dist` → RefTune заново перетащен из браузера в Master slot 1; окно открыто, русские подписи читаются. → V (`fl_new_plugin.png`, `reftune_in_fl.png`)
+- Прибрано: запущенный агентом PluginManager (pid 17592) закрыт; FL64 (pid 15180) отвечает, не перезапускался, проект не закрывался. → V
+- НЕ проверено: звук автотюна на реальном голосе в FL — нужны 1–2 записи голоса и 1–2 песни-референса; RefTune стоит на Master slot 1 (для вокала можно перетащить на Insert-канал). → U
+- Git: правки UI + память — локальный коммит; remote не настроен, push не делался.

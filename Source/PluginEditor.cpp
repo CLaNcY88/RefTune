@@ -4,6 +4,12 @@
 
 namespace
 {
+    // JUCE's String(const char*) treats bytes as ASCII, so UTF-8 literals must be converted explicitly.
+    juce::String utf8 (const char* text)
+    {
+        return juce::String::fromUTF8 (text);
+    }
+
     constexpr int kEditorW = 960;
     constexpr int kEditorH = 660;
     constexpr int kTopH    = 54;
@@ -108,12 +114,12 @@ RefTuneAudioProcessorEditor::RefTuneAudioProcessorEditor (RefTuneAudioProcessor&
     addPresetButton.setColour (juce::TextButton::buttonColourId, juce::Colour (0xff121824));
     addPresetButton.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffb9c6d8));
     addPresetButton.getProperties().set ("corner", 15.0);
-    addPresetButton.setTooltip ("Сохранить текущие настройки ручек как свой пресет");
+    addPresetButton.setTooltip (utf8 ("Сохранить текущие настройки ручек как свой пресет"));
     addPresetButton.onClick = [this] { savePresetFile(); };
     addAndMakeVisible (addPresetButton);
 
     // ---- knobs -------------------------------------------------------------
-    const juce::StringArray knobNames { "Retune", "Коррекция", "Формант", "Тепло", "Воздух", "Компресс" };
+    const juce::String knobNames[] { "Retune", utf8 ("Коррекция"), utf8 ("Формант"), utf8 ("Тепло"), utf8 ("Воздух"), utf8 ("Компресс") };
     const juce::Colour knobColours[] = { refui::accent, refui::accent, refui::amber,
                                          refui::amber, refui::blue, refui::blue };
     const char* const knobIds[] = { refid::retune, refid::correction, refid::formant,
@@ -147,7 +153,7 @@ RefTuneAudioProcessorEditor::RefTuneAudioProcessorEditor (RefTuneAudioProcessor&
     // pretty value strings (the slider text box is hidden; labels under the knobs show these)
     knobs[0].textFromValueFunction = [] (double v)
     {
-        return juce::String (juce::roundToInt (2.0 + (v / 100.0) * (v / 100.0) * 300.0)) + " мс";
+        return juce::String (juce::roundToInt (2.0 + (v / 100.0) * (v / 100.0) * 300.0)) + utf8 (" мс");
     };
     knobs[1].textFromValueFunction = [] (double v) { return juce::String (juce::roundToInt (v)) + "%"; };
     knobs[2].textFromValueFunction = [] (double v)
@@ -185,8 +191,8 @@ RefTuneAudioProcessorEditor::RefTuneAudioProcessorEditor (RefTuneAudioProcessor&
     applyButton.onClick = [this]
     {
         juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "RefTune",
-            "Анализ песни и MatchEQ появятся на этапе 4. Сейчас это каркас интерфейса (этап 1).",
-            "Ок", this);
+            utf8 ("Анализ песни и MatchEQ появятся на этапе 4. Сейчас это каркас интерфейса (этап 1)."),
+            utf8 ("Ок"), this);
     };
     addAndMakeVisible (applyButton);
 
@@ -281,22 +287,22 @@ void RefTuneAudioProcessorEditor::paintTopBar (juce::Graphics& g)
 
     g.setColour (refui::muted);
     g.setFont (refui::font (11.0f, false));
-    g.drawText ("vocal tuner  ·  reference match", 134, 0, 240, kTopH, juce::Justification::centredLeft, false);
+    g.drawText (utf8 ("vocal tuner  ·  reference match"), 134, 0, 240, kTopH, juce::Justification::centredLeft, false);
 
     g.setFont (refui::font (10.5f, true));
-    g.drawText ("ПРЕСЕТ", 466, 0, 62, kTopH, juce::Justification::centredRight, false);
+    g.drawText (utf8 ("ПРЕСЕТ"), 466, 0, 62, kTopH, juce::Justification::centredRight, false);
 }
 
 void RefTuneAudioProcessorEditor::paintLeftCaptions (juce::Graphics& g)
 {
-    drawCaption (g, "СТИЛЬ АВТОТЮНА", 22, 66);
-    drawCaption (g, "РУЧКИ", 22, 170);
-    drawCaption (g, "НОТЫ", 22, 298);
-    drawCaption (g, "ТОНАЛЬНОСТЬ", 22, 320);
-    drawCaption (g, "ГАММА", 172, 320);
+    drawCaption (g, utf8 ("СТИЛЬ АВТОТЮНА"), 22, 66);
+    drawCaption (g, utf8 ("РУЧКИ"), 22, 170);
+    drawCaption (g, utf8 ("НОТЫ"), 22, 298);
+    drawCaption (g, utf8 ("ТОНАЛЬНОСТЬ"), 22, 320);
+    drawCaption (g, utf8 ("ГАММА"), 172, 320);
 
     // knob names
-    const juce::StringArray knobNames { "Retune", "Коррекция", "Формант", "Тепло", "Воздух", "Компресс" };
+    const juce::String knobNames[] { "Retune", utf8 ("Коррекция"), utf8 ("Формант"), utf8 ("Тепло"), utf8 ("Воздух"), utf8 ("Компресс") };
     for (int i = 0; i < 6; ++i)
     {
         const int x = 26 + i * 76;
@@ -307,13 +313,13 @@ void RefTuneAudioProcessorEditor::paintLeftCaptions (juce::Graphics& g)
 
     g.setColour (refui::muted);
     g.setFont (refui::font (11.0f, false));
-    g.drawText ("v0.2  ·  автотюн v1  ·  анализ песни и MatchEQ — этап 4",
+    g.drawText (utf8 ("v0.2  ·  автотюн v1  ·  анализ песни и MatchEQ — этап 4"),
                 22, 398, 470, 16, juce::Justification::centredLeft, false);
 }
 
 void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 {
-    drawCaption (g, "РЕФЕРЕНС — ГОЛОС КАК В ПЕСНЕ", 530, 66, 410);
+    drawCaption (g, utf8 ("РЕФЕРЕНС — ГОЛОС КАК В ПЕСНЕ"), 530, 66, 410);
 
     // ---- drop zone ---------------------------------------------------------
     {
@@ -358,13 +364,13 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
         {
             g.setColour (refui::text);
             g.setFont (refui::font (13.0f, true));
-            g.drawText ("Перетащи песню сюда или нажми",
+            g.drawText (utf8 ("Перетащи песню сюда или нажми"),
                         dropZoneRect.getX(), dropZoneRect.getY() + 55, dropZoneRect.getWidth(), 18,
                         juce::Justification::centred, true);
 
             g.setColour (refui::muted);
             g.setFont (refui::font (10.5f, false));
-            g.drawText ("WAV · MP3 · FLAC · OGG  ·  лучше отдельный вокал, но можно и весь трек",
+            g.drawText (utf8 ("WAV · MP3 · FLAC · OGG  ·  лучше отдельный вокал, но можно и весь трек"),
                         dropZoneRect.getX(), dropZoneRect.getY() + 74, dropZoneRect.getWidth(), 14,
                         juce::Justification::centred, true);
         }
@@ -377,7 +383,7 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
             g.setColour (refui::muted);
             g.setFont (refui::font (10.5f, false));
-            g.drawText ("Файл выбран  ·  анализ и кривая тембра — этап 4",
+            g.drawText (utf8 ("Файл выбран  ·  анализ и кривая тембра — этап 4"),
                         dropZoneRect.getX(), dropZoneRect.getY() + 74, dropZoneRect.getWidth(), 14,
                         juce::Justification::centred, true);
         }
@@ -391,20 +397,20 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         g.setColour (refui::muted);
         g.setFont (refui::font (11.0f, false));
-        g.drawText (referenceName.isEmpty() ? "Анализ: ожидает файл"
-                                            : "Анализ: " + referenceName,
+        g.drawText (referenceName.isEmpty() ? utf8 ("Анализ: ожидает файл")
+                                            : utf8 ("Анализ: ") + referenceName,
                     530, 216, 300, 16, juce::Justification::centredLeft, true);
-        g.drawText (referenceName.isEmpty() ? "" : "ожидает этапа 4",
+        g.drawText (referenceName.isEmpty() ? juce::String() : utf8 ("ожидает этапа 4"),
                     830, 216, 110, 16, juce::Justification::centredRight, false);
     }
 
     // ---- found boxes -------------------------------------------------------
     {
-        struct Box { juce::Rectangle<float> r; const char* caption; const char* value; };
+        struct Box { juce::Rectangle<float> r; juce::String caption; juce::String value; };
         const Box boxes[] = {
-            { { 530.0f, 240.0f, 130.0f, 54.0f }, "НАЙДЕНО", "—" },
-            { { 668.0f, 240.0f, 130.0f, 54.0f }, "ТЕМП",    "—" },
-            { { 806.0f, 240.0f, 134.0f, 54.0f }, "ЯРКОСТЬ", "—" },
+            { { 530.0f, 240.0f, 130.0f, 54.0f }, utf8 ("НАЙДЕНО"), utf8 ("—") },
+            { { 668.0f, 240.0f, 130.0f, 54.0f }, utf8 ("ТЕМП"),    utf8 ("—") },
+            { { 806.0f, 240.0f, 134.0f, 54.0f }, utf8 ("ЯРКОСТЬ"), utf8 ("—") },
         };
         for (const auto& b : boxes)
         {
@@ -415,7 +421,7 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
                         juce::Justification::centredLeft, false);
             g.setColour (refui::text);
             g.setFont (refui::font (15.0f, true));
-            g.drawText (juce::String (juce::CharPointer_UTF8 (b.value)),
+            g.drawText (b.value,
                         (int) b.r.getX() + 11, (int) b.r.getY() + 24, (int) b.r.getWidth() - 20, 20,
                         juce::Justification::centredLeft, false);
         }
@@ -428,17 +434,17 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         g.setColour (refui::muted);
         g.setFont (refui::font (10.0f, true));
-        g.drawText ("КРИВАЯ ТЕМБРА ИЗ ПЕСНИ", 542, 312, 220, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("КРИВАЯ ТЕМБРА ИЗ ПЕСНИ"), 542, 312, 220, 12, juce::Justification::centredLeft, false);
 
         // legend
         g.setFont (refui::font (10.0f, false));
         g.setColour (refui::blue);
         g.fillRoundedRectangle (787.0f, 317.0f, 10.0f, 2.0f, 1.0f);
-        g.drawText ("референс", 800, 312, 48, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("референс"), 800, 312, 48, 12, juce::Justification::centredLeft, false);
         g.setColour (refui::accent);
         g.fillRoundedRectangle (862.0f, 317.0f, 10.0f, 2.0f, 1.0f);
         g.setColour (refui::muted);
-        g.drawText ("твой голос", 875, 312, 58, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("твой голос"), 875, 312, 58, 12, juce::Justification::centredLeft, false);
 
         const juce::Rectangle<float> graph (542.0f, 336.0f, 386.0f, 46.0f);
 
@@ -489,14 +495,14 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         g.setColour (refui::muted.withAlpha (0.7f));
         g.setFont (refui::font (9.5f, false));
-        g.drawText ("пример графика", 852, 362, 68, 12, juce::Justification::centredRight, false);
+        g.drawText (utf8 ("пример графика"), 852, 362, 68, 12, juce::Justification::centredRight, false);
     }
 
     // ---- saved profiles ----------------------------------------------------
-    drawCaption (g, "СОХРАНЁННЫЕ ПРОФИЛИ", 530, 452, 300);
+    drawCaption (g, utf8 ("СОХРАНЁННЫЕ ПРОФИЛИ"), 530, 452, 300);
     g.setColour (refui::muted);
     g.setFont (refui::font (11.5f, false));
-    g.drawText ("Пока пусто — профили из песен появятся на этапе 4.",
+    g.drawText (utf8 ("Пока пусто — профили из песен появятся на этапе 4."),
                 530, 474, 410, 16, juce::Justification::centredLeft, false);
 
     // ---- how-it-works box --------------------------------------------------
@@ -506,18 +512,18 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         g.setColour (refui::muted);
         g.setFont (refui::font (10.0f, true));
-        g.drawText ("ЧТО ДАЁТ АНАЛИЗ ПЕСНИ", 542, 509, 300, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("ЧТО ДАЁТ АНАЛИЗ ПЕСНИ"), 542, 509, 300, 12, juce::Justification::centredLeft, false);
 
         g.setColour (juce::Colour (0xffb9c6d8));
         g.setFont (refui::font (11.0f, false));
-        const char* lines[] = {
-            "• тональность и гамма  →  автотюн",
-            "• кривая тембра  →  MatchEQ",
-            "• яркость и плотность  →  Тепло / Воздух / Компресс",
-            "• темп и стиль  →  характер тюна",
+        const juce::String lines[] = {
+            utf8 ("• тональность и гамма  →  автотюн"),
+            utf8 ("• кривая тембра  →  MatchEQ"),
+            utf8 ("• яркость и плотность  →  Тепло / Воздух / Компресс"),
+            utf8 ("• темп и стиль  →  характер тюна"),
         };
         int y = 526;
-        for (auto* line : lines)
+        for (const auto& line : lines)
         {
             g.drawText (line, 542, y, 386, 15, juce::Justification::centredLeft, false);
             y += 17;
@@ -560,23 +566,23 @@ void RefTuneAudioProcessorEditor::paintBottomBar (juce::Graphics& g)
     if (liveHz > 20.0f)
     {
         const int midi = juce::roundToInt (69.0 + 12.0 * std::log2 ((double) liveHz / 440.0));
-        bx = drawBadge (bx, "Питч: " + midiNoteName (midi),
-                        juce::String (juce::roundToInt (liveHz)) + " Гц");
+        bx = drawBadge (bx, utf8 ("Питч: ") + midiNoteName (midi),
+                        juce::String (juce::roundToInt (liveHz)) + utf8 (" Гц"));
     }
     else
     {
-        bx = drawBadge (bx, "Питч: —");
+        bx = drawBadge (bx, utf8 ("Питч: —"));
     }
 
     const double srForLatency = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0;
     const int lat = proc.getLatencySamples();
-    bx = drawBadge (bx, "Задержка: " + juce::String (juce::roundToInt (1000.0 * (double) lat / srForLatency)) + " мс");
+    bx = drawBadge (bx, utf8 ("Задержка: ") + juce::String (juce::roundToInt (1000.0 * (double) lat / srForLatency)) + utf8 (" мс"));
 
     const double sr = proc.getSampleRate();
-    bx = drawBadge (bx, sr > 0.0 ? juce::String (juce::roundToInt (sr / 1000.0)) + " кГц · стерео" : juce::String ("— кГц · стерео"));
+    bx = drawBadge (bx, sr > 0.0 ? juce::String (juce::roundToInt (sr / 1000.0)) + utf8 (" кГц · стерео") : utf8 ("— кГц · стерео"));
 
     // chain, right aligned
-    const juce::StringArray items { "Вход", "Питч", "Тюн", "MatchEQ", "Тепло", "Компр", "Выход" };
+    const juce::StringArray items { utf8 ("Вход"), utf8 ("Питч"), utf8 ("Тюн"), utf8 ("MatchEQ"), utf8 ("Тепло"), utf8 ("Компр"), utf8 ("Выход") };
     const int hotA = 2, hotB = 3;
     const auto chainFont = refui::font (11.5f, true);
     const float arrowW = 16.0f;
@@ -643,7 +649,7 @@ void RefTuneAudioProcessorEditor::refreshUserPresets()
         files.sort();
         for (int i = 0; i < files.size(); ++i)
         {
-            presetBox.addItem (juce::String (juce::CharPointer_UTF8 ("\xe2\x98\x85 ")) + "Мой пресет " + files[i].getFileNameWithoutExtension().fromLastOccurrenceOf ("_", false, false),
+            presetBox.addItem (juce::String (juce::CharPointer_UTF8 ("\xe2\x98\x85 ")) + utf8 ("Мой пресет ") + files[i].getFileNameWithoutExtension().fromLastOccurrenceOf ("_", false, false),
                                101 + i);
             userPresetFiles.add (files[i].getFullPathName());
         }
@@ -752,7 +758,7 @@ void RefTuneAudioProcessorEditor::mouseUp (const juce::MouseEvent& e)
     if (! dropZoneRect.contains (e.getPosition()))
         return;
 
-    chooser = std::make_unique<juce::FileChooser> ("Выбери песню-референс", juce::File(),
+    chooser = std::make_unique<juce::FileChooser> (utf8 ("Выбери песню-референс"), juce::File(),
                                                    "*.wav;*.mp3;*.flac;*.ogg;*.aiff;*.aif;*.m4a");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)

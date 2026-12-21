@@ -40,12 +40,12 @@ private:
 
     // top bar
     juce::ComboBox presetBox;
-    juce::TextButton saveButton { "Сохранить" };
-    juce::TextButton libraryButton { "Библиотека" };
+    juce::TextButton saveButton { juce::String::fromUTF8 ("Сохранить") };
+    juce::TextButton libraryButton { juce::String::fromUTF8 ("Библиотека") };
 
     // left column
     std::array<std::unique_ptr<juce::TextButton>, 6> chipButtons;
-    juce::TextButton addPresetButton { "+ свой" };
+    juce::TextButton addPresetButton { juce::String::fromUTF8 ("+ свой") };
 
     std::array<juce::Slider, 6> knobs;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 6> knobAttachments;
@@ -53,11 +53,11 @@ private:
 
     juce::ComboBox keyBox, scaleBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> keyAttachment, scaleAttachment;
-    juce::ToggleButton autoKeyToggle { "Авто из референса" };
+    juce::ToggleButton autoKeyToggle { juce::String::fromUTF8 ("Авто из референса") };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoKeyAttachment;
 
     // right column
-    juce::TextButton applyButton { "Применить профиль к голосу" };
+    juce::TextButton applyButton { juce::String::fromUTF8 ("Применить профиль к голосу") };
     juce::Rectangle<int> dropZoneRect;
 
     std::unique_ptr<juce::FileChooser> chooser;
