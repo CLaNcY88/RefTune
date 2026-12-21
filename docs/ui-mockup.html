@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>RefTune — макет интерфейса</title>
+<style>
+:root{--bg:#0b0e13;--panel:#141922;--panel2:#1a2130;--line:#263042;--text:#e7eef7;--muted:#8d9bb0;--accent:#5eead4;--amber:#f59e0b;--blue:#60a5fa}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#1a2436 0,transparent 60%),var(--bg);color:var(--text);font:14px/1.45 "Segoe UI",system-ui,sans-serif;padding:28px}
+.wrap{max-width:1060px;margin:0 auto}
+h1{font-size:12px;letter-spacing:.18em;color:var(--muted);font-weight:600;margin:0 0 12px 4px;text-transform:uppercase}
+.plugin{background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55)}
+.top{display:flex;align-items:center;gap:12px;padding:13px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#182031,#131925)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.14em;font-size:15px}
+.logo .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 14px var(--accent)}
+.logo small{font-weight:500;letter-spacing:.03em;color:var(--muted);font-size:11px;margin-left:2px}
+.spacer{flex:1}
+.preset{display:flex;align-items:center;gap:8px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-weight:600;font-size:13px}
+.preset span{color:var(--muted);font-weight:500;font-size:11.5px;text-transform:uppercase;letter-spacing:.08em}
+.preset b{color:var(--accent)}
+.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:8px 13px;font-weight:600;font-size:12.5px;cursor:default;white-space:nowrap}
+.btn.accent{background:linear-gradient(180deg,#5eead4,#2dd4bf);border-color:#2dd4bf;color:#04221e}
+.body{display:grid;grid-template-columns:1.22fr 1fr}
+.col{padding:18px 18px 16px}
+.col+.col{border-left:1px solid var(--line);background:linear-gradient(180deg,rgba(96,165,250,.035),transparent 40%)}
+.sect{font-size:10.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--muted);font-weight:700;margin:0 0 10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.chip{padding:7px 13px;border-radius:999px;border:1px solid var(--line);background:#121824;font-weight:600;font-size:12.5px;color:#b9c6d8}
+.chip.on{background:rgba(94,234,212,.13);border-color:#2dd4bf;color:var(--accent)}
+.knobs{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:20px}
+.knob{display:flex;flex-direction:column;align-items:center;gap:6px}
+.dial{width:60px;height:60px;border-radius:50%;position:relative;background:conic-gradient(from 225deg,var(--kc,#5eead4) calc(var(--v)*2.7deg),#222b3c 0);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.cap{position:absolute;inset:7px;border-radius:50%;background:radial-gradient(circle at 35% 28%,#2a3549,#141a26 70%);box-shadow:0 4px 10px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.06)}
+.cap i{position:absolute;left:50%;top:6px;width:2px;height:11px;margin-left:-1px;border-radius:2px;background:#eaf6ff;transform-origin:50% 19px;transform:rotate(calc(-135deg + var(--v)*2.7deg))}
+.kl{font-size:11.5px;font-weight:600;color:#c7d3e3}
+.kv{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.keysel{display:flex;gap:10px;align-items:stretch}
+.ks{flex:1;background:#111826;border:1px solid var(--line);border-radius:11px;padding:8px 12px}
+.ks label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:2px}
+.ks b{font-size:17px;letter-spacing:.02em}
+.toggle{display:flex;align-items:center;gap:8px;background:rgba(94,234,212,.09);border:1px solid #2b6f68;border-radius:11px;padding:8px 13px;font-size:12px;font-weight:600;color:var(--accent)}
+.toggle::before{content:"";width:22px;height:12px;border-radius:99px;background:var(--accent);box-shadow:inset -10px 0 0 #0c3a35}
+.drop{border:1.5px dashed #35506e;border-radius:13px;padding:14px 14px 11px;background:rgba(96,165,250,.05);text-align:center;margin-bottom:12px}
+.drop svg{display:block;width:100%;height:46px;margin-bottom:6px}
+.drop b{font-size:13px}
+.drop small{display:block;color:var(--muted);font-size:11px;margin-top:3px;letter-spacing:.03em}
+.bar{height:5px;border-radius:99px;background:#1d2637;overflow:hidden;margin:9px 0 5px}
+.bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#60a5fa,#5eead4)}
+.mini{font-size:11px;color:var(--muted);display:flex;justify-content:space-between;margin-bottom:12px}
+.found{display:flex;gap:10px;margin-bottom:10px}
+.fbox{flex:1;background:#111826;border:1px solid var(--line);border-radius:11px;padding:8px 11px}
+.fbox label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:2px}
+.fbox b{font-size:15px}
+.fbox b em{font-style:normal;color:var(--accent)}
+.eq{background:#101725;border:1px solid var(--line);border-radius:11px;padding:10px 10px 6px;margin-bottom:12px;position:relative}
+.eq svg{display:block;width:100%;height:62px}
+.eq span{position:absolute;left:12px;top:9px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.eq .lg{position:absolute;right:12px;top:9px;font-size:10px;color:var(--muted)}
+.eq .lg i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin:0 4px 0 8px;border-radius:2px}
+.profiles{display:flex;gap:8px;flex-wrap:wrap}
+.prof{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:#121a28;border:1px solid var(--line);font-size:12px;color:#c7d3e3}
+.prof.on{border-color:#3b82f6;background:rgba(96,165,250,.1)}
+.prof b{display:inline-block;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.prof s{color:var(--muted);font-size:11px;text-decoration:none;opacity:.7}
+.bottom{display:flex;align-items:center;gap:12px;padding:10px 18px;border-top:1px solid var(--line);background:#10151e;font-size:11.5px;color:var(--muted);flex-wrap:wrap}
+.badge{display:flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:#131b29;border:1px solid var(--line);color:#b9c6d8;font-weight:600}
+.badge .ok{color:var(--accent)}
+.chain{margin-left:auto;display:flex;align-items:center;gap:6px;font-weight:600;color:#9fb0c7}
+.chain u{text-decoration:none;padding:3px 8px;border-radius:7px;background:#161f2e;border:1px solid var(--line)}
+.chain u.hot{border-color:#2dd4bf;color:var(--accent);background:rgba(94,234,212,.08)}
+.chain em{font-style:normal;color:#4b5c74}
+h2{font-size:12px;letter-spacing:.18em;color:var(--muted);font-weight:600;margin:30px 0 12px 4px;text-transform:uppercase}
+.plan{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.step{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:13px}
+.step b{display:block;font-size:12.5px;margin-bottom:4px}
+.step p{margin:0;color:var(--muted);font-size:11.5px;line-height:1.4}
+.step i{display:inline-block;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--accent);margin-bottom:7px}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.note{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px 14px;font-size:12px;color:#b9c6d8}
+.note b{color:var(--text);display:block;margin-bottom:5px;font-size:12.5px}
+.note.warn{border-color:#5a3a20;background:rgba(245,158,11,.06)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Макет · RefTune — автотюн + подстройка под песню · VST3 для FL Studio 2026</h1>
+
+  <div class="plugin">
+    <div class="top">
+      <div class="logo"><span class="dot"></span>REFTUNE<small>vocal tuner · reference match</small></div>
+      <div class="spacer"></div>
+      <div class="preset"><span>Пресет</span><b>Trap — Hard</b> ▾</div>
+      <div class="btn">Сохранить</div>
+      <div class="btn">Библиотека</div>
+    </div>
+
+    <div class="body">
+      <div class="col">
+        <p class="sect">Стиль автотюна</p>
+        <div class="chips">
+          <div class="chip">Natural</div>
+          <div class="chip">Pop</div>
+          <div class="chip">R&amp;B</div>
+          <div class="chip on">Trap — Hard</div>
+          <div class="chip">Soft</div>
+          <div class="chip">Robot</div>
+          <div class="chip">+ свой</div>
+        </div>
+
+        <p class="sect">Ручки</p>
+        <div class="knobs">
+          <div class="knob" style="--v:41;--kc:#5eead4"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Retune</div><div class="kv">1 мс</div></div>
+          <div class="knob" style="--v:100;--kc:#5eead4"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Коррекция</div><div class="kv">100%</div></div>
+          <div class="knob" style="--v:50;--kc:#f59e0b"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Формант</div><div class="kv">0</div></div>
+          <div class="knob" style="--v:35;--kc:#f59e0b"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Тепло</div><div class="kv">35%</div></div>
+          <div class="knob" style="--v:22;--kc:#60a5fa"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Воздух</div><div class="kv">22%</div></div>
+          <div class="knob" style="--v:30;--kc:#60a5fa"><div class="dial"><div class="cap"><i></i></div></div><div class="kl">Компресс</div><div class="kv">30%</div></div>
+        </div>
+
+        <p class="sect">Ноты</p>
+        <div class="keysel">
+          <div class="ks"><label>Тональность</label><b>C#</b></div>
+          <div class="ks"><label>Гамма</label><b>Minor</b></div>
+          <div class="toggle">Авто из референса</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <p class="sect">Референс — голос как в песне</p>
+
+        <div class="drop">
+          <svg viewBox="0 0 320 46" preserveAspectRatio="none">
+            <g fill="#60a5fa" opacity=".85">
+              <rect x="2" y="20" width="3" height="6" rx="1.5"/><rect x="8" y="14" width="3" height="18" rx="1.5"/><rect x="14" y="8" width="3" height="30" rx="1.5"/><rect x="20" y="17" width="3" height="12" rx="1.5"/><rect x="26" y="5" width="3" height="36" rx="1.5"/><rect x="32" y="19" width="3" height="8" rx="1.5"/><rect x="38" y="12" width="3" height="22" rx="1.5"/><rect x="44" y="22" width="3" height="2" rx="1.5"/><rect x="50" y="9" width="3" height="28" rx="1.5"/><rect x="56" y="15" width="3" height="16" rx="1.5"/><rect x="62" y="6" width="3" height="34" rx="1.5"/><rect x="68" y="18" width="3" height="10" rx="1.5"/><rect x="74" y="11" width="3" height="24" rx="1.5"/><rect x="80" y="21" width="3" height="4" rx="1.5"/><rect x="86" y="7" width="3" height="32" rx="1.5"/><rect x="92" y="16" width="3" height="14" rx="1.5"/><rect x="98" y="4" width="3" height="38" rx="1.5"/><rect x="104" y="19" width="3" height="8" rx="1.5"/><rect x="110" y="10" width="3" height="26" rx="1.5"/><rect x="116" y="22" width="3" height="2" rx="1.5"/><rect x="122" y="13" width="3" height="20" rx="1.5"/><rect x="128" y="6" width="3" height="34" rx="1.5"/><rect x="134" y="17" width="3" height="12" rx="1.5"/><rect x="140" y="9" width="3" height="28" rx="1.5"/><rect x="146" y="20" width="3" height="6" rx="1.5"/><rect x="152" y="5" width="3" height="36" rx="1.5"/><rect x="158" y="15" width="3" height="16" rx="1.5"/><rect x="164" y="22" width="3" height="2" rx="1.5"/><rect x="170" y="11" width="3" height="24" rx="1.5"/><rect x="176" y="18" width="3" height="16" rx="1.5"/><rect x="182" y="7" width="3" height="32" rx="1.5"/><rect x="188" y="14" width="3" height="18" rx="1.5"/><rect x="194" y="21" width="3" height="4" rx="1.5"/><rect x="200" y="9" width="3" height="28" rx="1.5"/><rect x="206" y="17" width="3" height="12" rx="1.5"/><rect x="212" y="6" width="3" height="34" rx="1.5"/><rect x="218" y="20" width="3" height="6" rx="1.5"/><rect x="224" y="12" width="3" height="22" rx="1.5"/><rect x="230" y="4" width="3" height="38" rx="1.5"/><rect x="236" y="16" width="3" height="14" rx="1.5"/><rect x="242" y="22" width="3" height="2" rx="1.5"/><rect x="248" y="10" width="3" height="26" rx="1.5"/><rect x="254" y="18" width="3" height="10" rx="1.5"/><rect x="260" y="8" width="3" height="30" rx="1.5"/><rect x="266" y="15" width="3" height="16" rx="1.5"/><rect x="272" y="21" width="3" height="4" rx="1.5"/><rect x="278" y="7" width="3" height="32" rx="1.5"/><rect x="284" y="19" width="3" height="8" rx="1.5"/><rect x="290" y="13" width="3" height="20" rx="1.5"/><rect x="296" y="6" width="3" height="34" rx="1.5"/><rect x="302" y="17" width="3" height="12" rx="1.5"/><rect x="308" y="11" width="3" height="24" rx="1.5"/><rect x="314" y="19" width="3" height="8" rx="1.5"/>
+            </g>
+            <line x1="0" y1="23" x2="320" y2="23" stroke="#5eead4" stroke-opacity=".25" stroke-width="1"/>
+          </svg>
+          <b>Перетащи песню сюда или нажми</b>
+          <small>WAV · MP3 · FLAC · OGG · лучше отдельный вокал, но можно и весь трек</small>
+        </div>
+
+        <div class="bar"><i></i></div>
+        <div class="mini"><span>Анализ: вокал выделен · 0:42</span><span>готово</span></div>
+
+        <div class="found">
+          <div class="fbox"><label>Найдено</label><b><em>F#</em> minor</b></div>
+          <div class="fbox"><label>Темп</label><b>128 <small style="color:#8d9bb0;font-weight:500">BPM</small></b></div>
+          <div class="fbox"><label>Яркость</label><b>62%</b></div>
+        </div>
+
+        <div class="eq">
+          <span>Кривая тембра из песни</span>
+          <div class="lg"><i style="background:#60a5fa"></i>референс<i style="background:#5eead4"></i>твой голос</div>
+          <svg viewBox="0 0 320 62" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="g1" x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0" stop-color="#60a5fa" stop-opacity=".28"/><stop offset="1" stop-color="#60a5fa" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g stroke="#1d2839" stroke-width="1"><line x1="0" y1="15" x2="320" y2="15"/><line x1="0" y1="31" x2="320" y2="31"/><line x1="0" y1="47" x2="320" y2="47"/></g>
+            <path d="M0 42 C 25 40, 40 30, 65 32 S 105 44, 130 36 S 170 18, 195 22 S 235 30, 260 18 S 300 10, 320 16 L320 62 L0 62 Z" fill="url(#g1)"/>
+            <path d="M0 42 C 25 40, 40 30, 65 32 S 105 44, 130 36 S 170 18, 195 22 S 235 30, 260 18 S 300 10, 320 16" fill="none" stroke="#60a5fa" stroke-width="2"/>
+            <path d="M0 46 C 25 45, 42 37, 65 39 S 105 48, 130 41 S 170 27, 195 30 S 235 36, 260 27 S 300 20, 320 25" fill="none" stroke="#5eead4" stroke-width="1.8" stroke-dasharray="5 4"/>
+          </svg>
+        </div>
+
+        <div class="btn accent" style="width:100%;text-align:center;margin-bottom:14px">Применить профиль к голосу</div>
+
+        <p class="sect" style="margin-bottom:8px">Сохранённые профили</p>
+        <div class="profiles">
+          <div class="prof on"><b>bad guy</b><s>Billie Eilish</s></div>
+          <div class="prof"><b>Blinding Lights</b><s>The Weeknd</s></div>
+          <div class="prof"><b>голос из рекламы</b><s>свой</s></div>
+          <div class="prof">＋</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom">
+      <div class="badge">Питч: A3 → A3 <span class="ok">✓</span></div>
+      <div class="badge">Задержка: 24 мс <span class="ok">· PDC ок</span></div>
+      <div class="badge">48 кГц · стерео</div>
+      <div class="chain"><u>Вход</u><em>→</em><u>Питч</u><em>→</em><u class="hot">Тюн</u><em>→</em><u class="hot">MatchEQ</u><em>→</em><u>Тепло</u><em>→</em><u>Компр</u><em>→</em><u>Выход</u></div>
+    </div>
+  </div>
+
+  <h2>Этапы сборки</h2>
+  <div class="plan">
+    <div class="step"><i>ЭТАП 0</i><b>Инструменты</b><p>Компилятор, CMake, JUCE — всё на D:. Проверка: пустой плагин открывается в FL.</p></div>
+    <div class="step"><i>ЭТАП 1</i><b>Каркас + окно</b><p>Интерфейс как на макете, звук проходит насквозь, профили сохраняются.</p></div>
+    <div class="step"><i>ЭТАП 2</i><b>Автотюн</b><p>Определение ноты в реальном времени и сдвиг в гамму. Retune и Коррекция работают.</p></div>
+    <div class="step"><i>ЭТАП 3</i><b>Пресеты</b><p>6 стилей + Формант, Тепло, Воздух, Компресс. Свои пресеты.</p></div>
+    <div class="step"><i>ЭТАП 4</i><b>Анализ песни</b><p>Окно «Анализ песни»: ключ, темп, кривая тембра → профиль → MatchEQ.</p></div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><b>Что даст «голос как в песне»</b>Тональность и гамму, кривую эквалайзера (тембр), яркость, плотность и стиль тюна. Это «настроение и характер» референса.</div>
+    <div class="note warn"><b>Чего не даст</b>Не превратит твой голос в голос другого человека — для этого нужна отдельная технология (RVC), она не VST. Честно: похожесть на референс ~60–80%, не копия.</div>
+  </div>
+</div>
+</body>
+</html>

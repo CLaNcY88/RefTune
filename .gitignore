@@ -1,0 +1,6 @@
+# toolchain, build artifacts and binary dist (not for git)
+tools/
+build/
+dist/
+src/
+*.log
