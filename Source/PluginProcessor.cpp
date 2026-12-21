@@ -100,6 +100,11 @@ RefTuneAudioProcessor::RefTuneAudioProcessor()
     for (auto* id : kKnobIds)
         apvts.addParameterListener (id, this);
     apvts.addParameterListener (refid::preset, this);
+
+    pRetune     = apvts.getRawParameterValue (refid::retune);
+    pCorrection = apvts.getRawParameterValue (refid::correction);
+    pKey        = apvts.getRawParameterValue (refid::key);
+    pScale      = apvts.getRawParameterValue (refid::scale);
 }
 
 RefTuneAudioProcessor::~RefTuneAudioProcessor()
@@ -188,9 +193,10 @@ bool RefTuneAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
     return in == out;
 }
 
-void RefTuneAudioProcessor::prepareToPlay (double /*sampleRate*/, int /*samplesPerBlock*/)
+void RefTuneAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
-    // DSP comes in stage 2+.
+    autoTune.prepare (sampleRate, juce::jmin (getTotalNumInputChannels(), 2));
+    setLatencySamples (autoTune.getLatencySamples());
 }
 
 void RefTuneAudioProcessor::releaseResources()
@@ -207,7 +213,14 @@ void RefTuneAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (int i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
         buffer.clear (i, 0, buffer.getNumSamples());
 
-    // Stage 1: clean passthrough. The vocal chain is added in stages 2-4.
+    const int numSamples = buffer.getNumSamples();
+    const int numChannels = juce::jmin (totalNumInputChannels, buffer.getNumChannels(), 2);
+    if (numSamples <= 0 || numChannels <= 0)
+        return;
+
+    autoTune.process (buffer.getArrayOfWritePointers(), numChannels, numSamples,
+                      pRetune->load(), pCorrection->load(),
+                      juce::roundToInt (pKey->load()), juce::roundToInt (pScale->load()));
 }
 
 // ---------------------------------------------------------------------------

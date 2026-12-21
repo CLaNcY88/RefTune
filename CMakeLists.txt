@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RefTune VERSION 0.1.0 LANGUAGES C CXX)
+project(RefTune VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,7 +28,8 @@ juce_add_plugin(RefTune
 
 target_sources(RefTune PRIVATE
     Source/PluginProcessor.cpp
-    Source/PluginEditor.cpp)
+    Source/PluginEditor.cpp
+    Source/AutoTuneEngine.cpp)
 
 if(WIN32)
     # Embeds a Common Controls 6 manifest so TaskDialogIndirect resolves inside the plugin DLL.
@@ -58,13 +59,34 @@ target_link_libraries(RefTune
         juce::juce_recommended_warning_flags)
 
 if(MINGW)
+    set(REFTUNE_MINGW_LIBS
+        wininet winmm ws2_32 version shlwapi advapi32 user32
+        dwmapi dbghelp comctl32 dxgi d2d1 d3d11 dcomp imm32
+        ole32 oleaut32 uuid gdi32 shell32 comdlg32 rpcrt4 sapi)
     # RefTune is an INTERFACE library created by juce_add_plugin, so options must be INTERFACE.
     target_compile_options(RefTune INTERFACE -Wa,-mbig-obj)
     # Static libgcc/libstdc++/winpthread so the .vst3 has no MinGW runtime DLL dependencies.
     target_link_options(RefTune INTERFACE -static)
     # JUCE normally pulls these in through MSVC '#pragma comment(lib, ...)'.
-    target_link_libraries(RefTune INTERFACE
-        wininet winmm ws2_32 version shlwapi advapi32 user32
-        dwmapi dbghelp comctl32 dxgi d2d1 d3d11 dcomp imm32
-        ole32 oleaut32 uuid gdi32 shell32 comdlg32 rpcrt4 sapi)
+    target_link_libraries(RefTune INTERFACE ${REFTUNE_MINGW_LIBS})
+endif()
+
+# Offline DSP checks (not part of the plugin; build explicitly with --target RefTuneEngineTest).
+option(REFTUNE_BUILD_TESTS "Build offline DSP test executables" OFF)
+if(REFTUNE_BUILD_TESTS)
+    juce_add_console_app(RefTuneEngineTest PRODUCT_NAME "RefTuneEngineTest")
+    target_sources(RefTuneEngineTest PRIVATE
+        tests/EngineTest.cpp
+        Source/AutoTuneEngine.cpp)
+    target_include_directories(RefTuneEngineTest PRIVATE Source)
+    target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(RefTuneEngineTest PRIVATE
+        juce::juce_dsp
+        juce::juce_audio_basics
+        juce::juce_core)
+    if(MINGW)
+        target_compile_options(RefTuneEngineTest PRIVATE -Wa,-mbig-obj)
+        target_link_options(RefTuneEngineTest PRIVATE -static)
+        target_link_libraries(RefTuneEngineTest PRIVATE ${REFTUNE_MINGW_LIBS})
+    endif()
 endif()

@@ -1,21 +1,26 @@
 # STATE — RefTune
 
-Обновлено: 2026-12-20
+Обновлено: 2026-12-21
 
 ## Где мы сейчас
-- Этап 0 (сборка VST3) — СДЕЛАН: получен `RefTune.vst3` (VST 3.7.12, категория Fx), проверена загрузка DLL.
-- Этап 1 (окно по макету) — код готов и собран; визуальная проверка внутри FL Studio ещё НЕ сделана (ждём пользователя).
-- Следующий шаг: пользователь добавляет папку `D:\Admin\RefTune\dist\VST3` в FL Studio и проверяет загрузку/окно; затем этап 2 — автотюн.
+- Этап 0 (сборка VST3) — СДЕЛАН (V).
+- Этап 1 (окно по макету) — код готов, собран; визуальная проверка в FL Studio ещё НЕ сделана (U, ждём пользователя).
+- Этап 2 (автотюн v1) — код готов, собран в артефакт v0.2.0, офлайн-тесты 33/33 пройдены (V); проверка на реальном голосе и в FL — НЕ сделана (U).
+- Следующий шаг: пользователь добавляет папку `D:\Admin\RefTune\dist\VST3` в FL Studio, проверяет загрузку/окно/тюн и присылает записи голоса; затем этап 3 (Формант/Тепло/Воздух/Компресс + доводка пресетов).
 
 ## Факты (V — проверено, U — нет, S — устарело)
 - [V 2026-12-20] FL Studio 2026: `D:\Program Files\Image-Line\FL Studio 2026\FL64.exe`.
 - [V 2026-12-20] Тулчейн в `D:\Admin\RefTune\tools` (портативно, без установки в систему): MinGW-w64 winlibs `g++ 16.2.0` (x86_64-ucrt-posix-seh), CMake 4.5.2, Ninja 1.13.2.
 - [V 2026-12-20] JUCE 9.0.7 не поддерживает MinGW (`#error "MinGW is not supported"`), поэтому используется JUCE 8.0.4 (`tools\JUCE804`) с локальными патчами под MinGW/GCC 16 (список в REPORT.md).
 - [V 2026-12-20] `cmake -S D:\Admin\RefTune -B D:\Admin\RefTune\build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++` → exit 0.
-- [V 2026-12-20] `cmake --build D:\Admin\RefTune\build --target RefTune_VST3` → exit 0; артефакт `build\RefTune_artefacts\Release\VST3\RefTune.vst3\Contents\x86_64-win\RefTune.vst3` (15 223 КБ), `moduleinfo.json` создан (Name RefTune, Version 0.1.0, Class "Audio Module Class", Category Fx).
-- [V 2026-12-20] DLL грузится: `LoadLibraryW` → handle≠0, err=0 (PowerShell P/Invoke). Зависимости только от системных DLL + UCRT, MinGW runtime DLL (libgcc/libstdc++/winpthread) встроены статически (`objdump -p`).
+- [V 2026-12-21] `cmake --build D:\Admin\RefTune\build --target RefTune_VST3` → exit 0; артефакт v0.2.0: `build\RefTune_artefacts\Release\VST3\RefTune.vst3\Contents\x86_64-win\RefTune.vst3` (17 636 КБ) + `moduleinfo.json` (Name RefTune, Version 0.2.0, Class "Audio Module Class", Category Fx, VST 3.7.12).
+- [V 2026-12-21] `LoadLibraryW` на `dist\VST3\RefTune.vst3\...\RefTune.vst3` → handle≠0, err=0; `objdump -p` — 33 зависимости, только системные DLL + UCRT (MinGW runtime статически).
 - [V 2026-12-20] В DLL встроен манифест Common Controls 6.0 (ресурс `2 24`, `Source/RefTune_manifest.rc`), иначе импорт `TaskDialogIndirect` не находится в `comctl32.dll` v5.82.
-- [V 2026-12-20] Копия для FL: `D:\Admin\RefTune\dist\VST3\RefTune.vst3\Contents\x86_64-win\RefTune.vst3`.
-- [V 2026-12-20] `C:\Program Files\Common Files\VST3` не существует и недоступен без администратора; пользовательских папок VST у FL не найдено → папку `D:\Admin\RefTune\dist\VST3` нужно добавить в FL Studio вручную.
+- [V 2026-12-21] Копия для FL обновлена: `D:\Admin\RefTune\dist\VST3\RefTune.vst3` (17:19).
+- [V 2026-12-21] Git: репозиторий локальный в `D:\Admin\RefTune`; этапы 0–1 — коммит f69ac92; этап 2 — отдельный локальный коммит; remote не настроен, push не делался.
+- [V 2026-12-21] Этап 2, код: `Source/AutoTuneEngine.h/.cpp` — YIN-детектор (FFT-автокорреляция, 60–1000 Гц, порог 0.15, параболическая интерполяция), медиана из 3 кадров, сдвиг высоты TD-PSOLA (гранулы Ханна, OLA с нормализацией по сумме весов), привязка к 12 тональностям × 11 гаммам, сглаживание коррекции по Retune (2 + (r/100)²·300 мс), Коррекция 0–100 % линейно в полутонах (±7 ст). `processBlock` вызывает движок, `setLatencySamples`, индикатор «Питч» в окне — из движка.
+- [V 2026-12-21] Задержка движка: 1920 отсчётов = 40.0 мс при 48 кГц; 1868 = 42.4 мс при 44.1 кГц.
+- [V 2026-12-21] Офлайн-тесты `tests/EngineTest.cpp` (цель `RefTuneEngineTest`, `-DREFTUNE_BUILD_TESTS=ON`): 33 проверки, 0 провалов (`build\test_run.log`). Ключевое: 452.1 Гц → 440.00 Гц; 6 гармоник → 440.00 Гц; C#4+0.3 → D4 293.68 Гц (блок 137); Коррекция 0 % → 452.11 Гц; 50 % → 446.02 Гц; retune 65 → 440.00 Гц; вибрато ±0.5 ст 5.5 Гц → 440.02 Гц; in-tune 440 → 440.00 Гц (корреляция с задержанным входом 0.9998); стерео L=R; тишина → 0; 44.1 кГц → 440.01 Гц; CPU 0.134 с на 2.5 с аудио (19× реального времени).
 - [U] Загрузка плагина и вид окна в FL Studio 2026 — не проверено (нужен пользователь).
-- [U] Автотюн, анализ песни, MatchEQ — этапы 2 и 4, ещё не реализованы.
+- [U] Автотюн на реальном голосе (качество, артефакты, Retune/Коррекция на слух) — не проверено (только синтетика).
+- [U] Формант/Тепло/Воздух/Компресс (этап 3), анализ песни и MatchEQ (этап 4) — не реализованы.

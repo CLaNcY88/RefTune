@@ -3,6 +3,8 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 
+#include "AutoTuneEngine.h"
+
 namespace refid
 {
     inline constexpr const char* retune     = "retune";
@@ -65,11 +67,21 @@ public:
 
     juce::File getPresetsFolder() const;
 
+    float getDisplayPitchHz() const noexcept { return autoTune.getDisplayPitchHz(); }
+    int getLatencySamples() const noexcept { return autoTune.getLatencySamples(); }
+
     juce::AudioProcessorValueTreeState apvts;
 
 private:
     void parameterChanged (const juce::String& parameterID, float newValue) override;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+    AutoTuneEngine autoTune;
+
+    std::atomic<float>* pRetune = nullptr;
+    std::atomic<float>* pCorrection = nullptr;
+    std::atomic<float>* pKey = nullptr;
+    std::atomic<float>* pScale = nullptr;
 
     juce::String referenceFilePath;
     std::atomic<bool> applyingPreset { false };

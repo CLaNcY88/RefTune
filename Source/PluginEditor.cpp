@@ -32,6 +32,13 @@ namespace
         return e == ".wav" || e == ".mp3" || e == ".flac" || e == ".ogg"
             || e == ".aiff" || e == ".aif" || e == ".m4a";
     }
+
+    juce::String midiNoteName (int midi)
+    {
+        static const char* const names[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        const int pc = ((midi % 12) + 12) % 12;
+        return juce::String (names[pc]) + juce::String (midi / 12 - 1);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +307,7 @@ void RefTuneAudioProcessorEditor::paintLeftCaptions (juce::Graphics& g)
 
     g.setColour (refui::muted);
     g.setFont (refui::font (11.0f, false));
-    g.drawText ("Каркас v0.1  ·  автотюн и анализ песни — этапы 2–4",
+    g.drawText ("v0.2  ·  автотюн v1  ·  анализ песни и MatchEQ — этап 4",
                 22, 398, 470, 16, juce::Justification::centredLeft, false);
 }
 
@@ -548,8 +555,23 @@ void RefTuneAudioProcessorEditor::paintBottomBar (juce::Graphics& g)
     };
 
     int bx = 18;
-    bx = drawBadge (bx, "Питч: —");
-    bx = drawBadge (bx, "Задержка: —");
+
+    const float liveHz = proc.getDisplayPitchHz();
+    if (liveHz > 20.0f)
+    {
+        const int midi = juce::roundToInt (69.0 + 12.0 * std::log2 ((double) liveHz / 440.0));
+        bx = drawBadge (bx, "Питч: " + midiNoteName (midi),
+                        juce::String (juce::roundToInt (liveHz)) + " Гц");
+    }
+    else
+    {
+        bx = drawBadge (bx, "Питч: —");
+    }
+
+    const double srForLatency = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0;
+    const int lat = proc.getLatencySamples();
+    bx = drawBadge (bx, "Задержка: " + juce::String (juce::roundToInt (1000.0 * (double) lat / srForLatency)) + " мс");
+
     const double sr = proc.getSampleRate();
     bx = drawBadge (bx, sr > 0.0 ? juce::String (juce::roundToInt (sr / 1000.0)) + " кГц · стерео" : juce::String ("— кГц · стерео"));
 
