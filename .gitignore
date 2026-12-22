@@ -2,5 +2,25 @@
 tools/
 build/
 dist/
-src/
 *.log
+
+# secrets / local environment — never commit
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.ppk
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+.idea/
+.vscode/

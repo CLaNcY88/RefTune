@@ -3,6 +3,7 @@
 // Run:   build\RefTuneEngineTest_artefacts\Release\RefTuneEngineTest.exe
 
 #include "AutoTuneEngine.h"
+#include "VoiceFx.h"
 
 #include <algorithm>
 #include <chrono>
@@ -80,6 +81,61 @@ std::vector<float> makeVibratoTone (double sr, double seconds, double centerHz, 
     return x;
 }
 
+// Harmonic tone with a smooth formant-shaped spectral envelope.
+std::vector<float> makeFormantTone (double sr, double seconds, double f0, int harmonics, double formantHz)
+{
+    const int n = (int) std::llround (sr * seconds);
+    std::vector<float> x ((size_t) n, 0.0f);
+    double norm = 0.0;
+    std::vector<float> amps ((size_t) harmonics + 1, 0.0f);
+    for (int h = 1; h <= harmonics; ++h)
+    {
+        const double f = (double) h * f0;
+        if (f > 0.45 * sr)
+            break;
+        const double a = std::exp (-0.5 * std::pow (std::log2 (f / formantHz) / 0.35, 2.0));
+        amps[(size_t) h] = (float) a;
+        norm += a;
+    }
+    norm = std::max (1.0e-9, norm);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / sr;
+        double v = 0.0;
+        for (int h = 1; h <= harmonics; ++h)
+            if (amps[(size_t) h] > 0.0f)
+                v += (double) amps[(size_t) h] * std::sin (2.0 * kPi * (double) h * f0 * t);
+        x[(size_t) i] = (float) (0.25 * v / norm);
+    }
+    return x;
+}
+
+std::vector<float> makeTwoTone (double sr, double seconds, double f1, double a1, double f2, double a2)
+{
+    const int n = (int) std::llround (sr * seconds);
+    std::vector<float> x ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / sr;
+        x[(size_t) i] = (float) (a1 * std::sin (2.0 * kPi * f1 * t) + a2 * std::sin (2.0 * kPi * f2 * t));
+    }
+    return x;
+}
+
+std::vector<float> makeLevelSteps (double sr, double seconds, double freq, double quiet, double loud)
+{
+    const int n = (int) std::llround (sr * seconds);
+    std::vector<float> x ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / sr;
+        const int seg = i < (int) (seconds * sr / 3.0) ? 0 : (i < (int) (2.0 * seconds * sr / 3.0) ? 1 : 2);
+        const double a = seg == 1 ? loud : quiet;
+        x[(size_t) i] = (float) (a * std::sin (2.0 * kPi * freq * t));
+    }
+    return x;
+}
+
 struct RunResult
 {
     std::vector<float> out[2];
@@ -127,6 +183,76 @@ RunResult runEngine (double sr, const std::vector<float>& in, int blockSize, int
     const auto t1 = std::chrono::steady_clock::now();
     r.cpuSeconds = std::chrono::duration<double> (t1 - t0).count();
     return r;
+}
+
+struct FxRunResult
+{
+    std::vector<float> out[2];
+    int latency = 0;
+    bool bad = false;
+};
+
+FxRunResult runFx (double sr, const std::vector<float>& in, int blockSize, int channels,
+                   float formant, float warmth, float air, float comp)
+{
+    VoiceFx fx;
+    fx.prepare (sr, channels);
+
+    FxRunResult r;
+    r.latency = fx.getLatencySamples();
+    const int n = (int) in.size();
+    for (int ch = 0; ch < channels; ++ch)
+        r.out[ch].assign ((size_t) n, 0.0f);
+
+    std::vector<float> chans[2];
+    for (int ch = 0; ch < channels; ++ch)
+        chans[ch].resize ((size_t) blockSize, 0.0f);
+
+    for (int pos = 0; pos < n; pos += blockSize)
+    {
+        const int len = std::min (blockSize, n - pos);
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < len; ++i)
+                chans[ch][(size_t) i] = in[(size_t) (pos + i)];
+
+        float* ptrs[2] = { chans[0].data(), channels > 1 ? chans[1].data() : nullptr };
+        fx.process (ptrs, channels, len, formant, warmth, air, comp);
+
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < len; ++i)
+            {
+                const float v = chans[ch][(size_t) i];
+                if (! std::isfinite (v))
+                    r.bad = true;
+                r.out[ch][(size_t) (pos + i)] = v;
+            }
+    }
+    return r;
+}
+
+// Windowed single-bin DFT power (arbitrary units, consistent across calls).
+double tonePower (const std::vector<float>& x, int start, int len, double sr, double freq)
+{
+    if (start < 0 || len <= 1 || start + len > (int) x.size())
+        return 0.0;
+    double re = 0.0, im = 0.0, wsum = 0.0;
+    for (int i = 0; i < len; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (2.0 * kPi * (double) i / (double) (len - 1));
+        const double v = (double) x[(size_t) (start + i)] * w;
+        const double ph = 2.0 * kPi * freq * (double) i / sr;
+        re += v * std::cos (ph);
+        im -= v * std::sin (ph);
+        wsum += w;
+    }
+    re /= wsum;
+    im /= wsum;
+    return re * re + im * im;
+}
+
+double dbRatio (double a, double b)
+{
+    return 10.0 * std::log10 (std::max (1.0e-30, a) / std::max (1.0e-30, b));
 }
 
 double rms (const std::vector<float>& x, int start, int len)
@@ -435,6 +561,126 @@ int main()
         const double freq = estimateFreqHz (r.out[0], mStart, mLen, sr2);
         reportFreq ("44.1 кГц: 452.1 -> 440 Гц", freq, 440.0, 12.0);
         std::printf ("       44.1 кГц задержка = %d отсчётов (%.1f мс)\n", r.latency, 1000.0 * r.latency / sr2);
+    }
+
+    // =====================================================================
+    // Stage 3: VoiceFx (MatchEQ off, Formant / Warmth / Air / Compressor)
+    // =====================================================================
+
+    // ---- Fx A: unity settings -> transparent delayed copy ---------------
+    {
+        const auto in = makeTone (sr, 1.5, 440.0, 3);
+        const auto r = runFx (sr, in, 333, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+        check (! r.bad, "VoiceFx: нет NaN/Inf");
+        check (r.latency == 1024, "VoiceFx: задержка 1024 отсчёта @48 кГц", fmt1 ("%.0f", (double) r.latency));
+        const int mStart = (int) (0.4 * sr);
+        const int mLen = (int) (0.8 * sr);
+        const double corr = pearson (r.out[0], mStart + r.latency, in, mStart, mLen);
+        check (corr > 0.999, "VoiceFx (0/0/0/0): прозрачный обход (WOLA-реконструкция)",
+               fmt1 ("корреляция %.5f", corr));
+        reportDb ("VoiceFx (0/0/0/0): уровень сохранён", levelDb (in, r.out[0], mStart, r.latency, mLen), 0.2);
+    }
+
+    // ---- Fx B: Formant +12 st shifts the spectral envelope up -----------
+    {
+        const auto in = makeFormantTone (sr, 2.0, 220.0, 28, 1200.0);
+        const auto r0 = runFx (sr, in, 512, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+        const auto rp = runFx (sr, in, 512, 1, 12.0f, 0.0f, 0.0f, 0.0f);
+        check (! rp.bad, "Формант: нет NaN/Inf");
+        const int start = (int) (0.6 * sr) + r0.latency;
+        const int len = (int) (0.8 * sr);
+        auto bandPower = [&] (const std::vector<float>& x, int hFrom, int hTo)
+        {
+            double s = 0.0;
+            for (int h = hFrom; h <= hTo; ++h)
+                s += tonePower (x, start, len, sr, 220.0 * h);
+            return s;
+        };
+        const double baseRatio = dbRatio (bandPower (r0.out[0], 10, 12), bandPower (r0.out[0], 5, 7));
+        const double shiftRatio = dbRatio (bandPower (rp.out[0], 10, 12), bandPower (rp.out[0], 5, 7));
+        char buf[160];
+        std::snprintf (buf, sizeof (buf), "ВЧ/НЧ %+.2f дБ -> %+.2f дБ (сдвиг %+.2f дБ)",
+                       baseRatio, shiftRatio, shiftRatio - baseRatio);
+        check (shiftRatio - baseRatio > 6.0,
+               "Формант +12 ст: огибающая сдвинута вверх (энергия ~2.4 кГц выросла относительно ~1.2 кГц)", buf);
+    }
+
+    // ---- Fx C: Air high shelf ------------------------------------------
+    {
+        const auto in = makeTwoTone (sr, 1.5, 500.0, 0.2, 10000.0, 0.05);
+        const auto r0 = runFx (sr, in, 512, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+        const auto rA = runFx (sr, in, 512, 1, 0.0f, 0.0f, 100.0f, 0.0f);
+        check (! rA.bad, "Воздух: нет NaN/Inf");
+        const int start = (int) (0.5 * sr) + r0.latency;
+        const int len = (int) (0.6 * sr);
+        const double gain10k = dbRatio (tonePower (rA.out[0], start, len, sr, 10000.0),
+                                        tonePower (r0.out[0], start, len, sr, 10000.0));
+        const double gain500 = dbRatio (tonePower (rA.out[0], start, len, sr, 500.0),
+                                        tonePower (r0.out[0], start, len, sr, 500.0));
+        char buf[128];
+        std::snprintf (buf, sizeof (buf), "10 кГц %+.2f дБ, 500 Гц %+.2f дБ", gain10k, gain500);
+        check (gain10k > 6.0 && gain10k < 12.0, "Воздух 100%: полка ВЧ поднимает 10 кГц на +6..+12 дБ", buf);
+        check (std::abs (gain500) < 0.7, "Воздух 100%: 500 Гц не меняется (±0.7 дБ)",
+               fmt1 ("%+.2f дБ", gain500));
+    }
+
+    // ---- Fx D: Warmth low shelf + saturation (3rd harmonic) ------------
+    {
+        const auto in = makeTone (sr, 1.5, 100.0, 1);
+        const auto r0 = runFx (sr, in, 512, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+        const auto rW = runFx (sr, in, 512, 1, 0.0f, 100.0f, 0.0f, 0.0f);
+        check (! rW.bad, "Тепло: нет NaN/Inf");
+        const int start = (int) (0.5 * sr) + r0.latency;
+        const int len = (int) (0.6 * sr);
+        const double fund0 = tonePower (r0.out[0], start, len, sr, 100.0);
+        const double fundW = tonePower (rW.out[0], start, len, sr, 100.0);
+        const double h3 = tonePower (rW.out[0], start, len, sr, 300.0);
+        const double fundGain = dbRatio (fundW, fund0);
+        const double h3Rel = dbRatio (h3, fundW);
+        char buf[160];
+        std::snprintf (buf, sizeof (buf), "100 Гц %+.2f дБ, 3-я гармоника %.1f дБ от тона", fundGain, h3Rel);
+        check (h3Rel > -35.0, "Тепло 100%: сатурация добавляет 3-ю гармонику (300 Гц > -35 дБ от тона)", buf);
+
+        // At a low level tanh stays nearly linear, so only the low shelf acts.
+        const auto quietIn = makeTone (sr, 1.5, 100.0, 1, 0.01);
+        const auto rQ0 = runFx (sr, quietIn, 512, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+        const auto rQW = runFx (sr, quietIn, 512, 1, 0.0f, 100.0f, 0.0f, 0.0f);
+        const double qGain = dbRatio (tonePower (rQW.out[0], start, len, sr, 100.0),
+                                      tonePower (rQ0.out[0], start, len, sr, 100.0));
+        check (qGain > 2.5 && qGain < 5.5,
+               "Тепло 100%: полка НЧ поднимает тихий 100 Гц на +2.5..+5.5 дБ",
+               fmt1 ("%+.2f дБ", qGain));
+    }
+
+    // ---- Fx E: Compressor reduces dynamic range -------------------------
+    {
+        const double seconds = 2.7;
+        const auto in = makeLevelSteps (sr, seconds, 440.0, 0.05, 0.5);
+        const auto rC = runFx (sr, in, 512, 1, 0.0f, 0.0f, 0.0f, 80.0f);
+        check (! rC.bad, "Компресс: нет NaN/Inf");
+        auto segLevel = [&] (double t0, double t1)
+        {
+            const int s = (int) (t0 * sr) + rC.latency;
+            const int l = (int) ((t1 - t0) * sr);
+            return 20.0 * std::log10 (std::max (1.0e-9, rms (rC.out[0], s, l)));
+        };
+        const double inDiff = 20.0 * std::log10 (0.5 / 0.05);
+        const double outDiff = segLevel (1.10, 1.55) - segLevel (2.05, 2.50);
+        char buf[160];
+        std::snprintf (buf, sizeof (buf), "перепад вход %.1f дБ -> выход %.1f дБ", inDiff, outDiff);
+        check (outDiff < inDiff - 5.0, "Компресс 80%: громкий/тихий перепад сжат (> 5 дБ)", buf);
+    }
+
+    // ---- Fx F: stereo path, L == R, mono-safe ---------------------------
+    {
+        const auto in = makeTone (sr, 1.5, 220.0, 6);
+        const auto r = runFx (sr, in, 480, 2, 5.0f, 30.0f, 40.0f, 30.0f);
+        check (! r.bad, "VoiceFx стерео (формант+тепло+воздух+компресс): нет NaN/Inf");
+        double maxDiff = 0.0;
+        for (size_t i = 0; i < in.size(); ++i)
+            maxDiff = std::max (maxDiff, (double) std::abs (r.out[0][i] - r.out[1][i]));
+        check (maxDiff < 1.0e-5, "VoiceFx стерео: L и R одинаковы при одинаковом входе",
+               fmt1 ("макс разница %.2e", maxDiff));
     }
 
     std::printf ("\nИтог: проверок %d, провалено %d\n", gChecks, gFailures);

@@ -313,8 +313,8 @@ void RefTuneAudioProcessorEditor::paintLeftCaptions (juce::Graphics& g)
 
     g.setColour (refui::muted);
     g.setFont (refui::font (11.0f, false));
-    g.drawText (utf8 ("v0.2  ·  автотюн v1  ·  анализ песни и MatchEQ — этап 4"),
-                22, 398, 470, 16, juce::Justification::centredLeft, false);
+    g.drawText (utf8 ("v0.3  ·  автотюн + тембр (формант/тепло/воздух/компресс)  ·  анализ песни — этап 4"),
+                22, 398, 490, 16, juce::Justification::centredLeft, false);
 }
 
 void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)

@@ -4,6 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "AutoTuneEngine.h"
+#include "VoiceFx.h"
 
 namespace refid
 {
@@ -68,7 +69,9 @@ public:
     juce::File getPresetsFolder() const;
 
     float getDisplayPitchHz() const noexcept { return autoTune.getDisplayPitchHz(); }
-    int getLatencySamples() const noexcept { return autoTune.getLatencySamples(); }
+    int getLatencySamples() const noexcept { return autoTune.getLatencySamples() + voiceFx.getLatencySamples(); }
+
+    VoiceFx& getVoiceFx() noexcept { return voiceFx; }
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -77,9 +80,14 @@ private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     AutoTuneEngine autoTune;
+    VoiceFx voiceFx;
 
     std::atomic<float>* pRetune = nullptr;
     std::atomic<float>* pCorrection = nullptr;
+    std::atomic<float>* pFormant = nullptr;
+    std::atomic<float>* pWarmth = nullptr;
+    std::atomic<float>* pAir = nullptr;
+    std::atomic<float>* pComp = nullptr;
     std::atomic<float>* pKey = nullptr;
     std::atomic<float>* pScale = nullptr;
 

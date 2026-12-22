@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RefTune VERSION 0.2.0 LANGUAGES C CXX)
+project(RefTune VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,7 +29,8 @@ juce_add_plugin(RefTune
 target_sources(RefTune PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/AutoTuneEngine.cpp)
+    Source/AutoTuneEngine.cpp
+    Source/VoiceFx.cpp)
 
 if(WIN32)
     # Embeds a Common Controls 6 manifest so TaskDialogIndirect resolves inside the plugin DLL.
@@ -77,7 +78,8 @@ if(REFTUNE_BUILD_TESTS)
     juce_add_console_app(RefTuneEngineTest PRODUCT_NAME "RefTuneEngineTest")
     target_sources(RefTuneEngineTest PRIVATE
         tests/EngineTest.cpp
-        Source/AutoTuneEngine.cpp)
+        Source/AutoTuneEngine.cpp
+        Source/VoiceFx.cpp)
     target_include_directories(RefTuneEngineTest PRIVATE Source)
     target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(RefTuneEngineTest PRIVATE

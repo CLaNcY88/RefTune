@@ -105,6 +105,10 @@ RefTuneAudioProcessor::RefTuneAudioProcessor()
 
     pRetune     = apvts.getRawParameterValue (refid::retune);
     pCorrection = apvts.getRawParameterValue (refid::correction);
+    pFormant    = apvts.getRawParameterValue (refid::formant);
+    pWarmth     = apvts.getRawParameterValue (refid::warmth);
+    pAir        = apvts.getRawParameterValue (refid::air);
+    pComp       = apvts.getRawParameterValue (refid::comp);
     pKey        = apvts.getRawParameterValue (refid::key);
     pScale      = apvts.getRawParameterValue (refid::scale);
 }
@@ -135,7 +139,8 @@ void RefTuneAudioProcessor::parameterChanged (const juce::String& parameterID, f
     {
         // Any manual knob move switches the preset selector to "Custom".
         auto* p = apvts.getParameter (refid::preset);
-        if (p != nullptr && ((int) std::lround (p->getValue())) != presetCustomIndex)
+        if (p != nullptr
+            && std::abs (p->getValue() - p->convertTo0to1 ((float) presetCustomIndex)) > 0.001f)
             juce::MessageManager::callAsync ([this]
             {
                 if (applyingPreset.load())
@@ -163,7 +168,7 @@ void RefTuneAudioProcessor::applyPreset (int presetIndex)
     if (auto* presetParam = apvts.getParameter (refid::preset))
     {
         const float norm = presetParam->convertTo0to1 ((float) presetIndex);
-        if (std::abs (presetParam->getValue() - (float) presetIndex) > 0.001f)
+        if (std::abs (presetParam->getValue() - norm) > 0.001f)
             presetParam->setValueNotifyingHost (norm);
     }
 
@@ -197,8 +202,10 @@ bool RefTuneAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 
 void RefTuneAudioProcessor::prepareToPlay (double sampleRate, int /*samplesPerBlock*/)
 {
-    autoTune.prepare (sampleRate, juce::jmin (getTotalNumInputChannels(), 2));
-    setLatencySamples (autoTune.getLatencySamples());
+    const int numChannels = juce::jmin (getTotalNumInputChannels(), 2);
+    autoTune.prepare (sampleRate, numChannels);
+    voiceFx.prepare (sampleRate, numChannels);
+    setLatencySamples (getLatencySamples());
 }
 
 void RefTuneAudioProcessor::releaseResources()
@@ -220,9 +227,12 @@ void RefTuneAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
-    autoTune.process (buffer.getArrayOfWritePointers(), numChannels, numSamples,
+    auto* channels = buffer.getArrayOfWritePointers();
+    autoTune.process (channels, numChannels, numSamples,
                       pRetune->load(), pCorrection->load(),
                       juce::roundToInt (pKey->load()), juce::roundToInt (pScale->load()));
+    voiceFx.process (channels, numChannels, numSamples,
+                     pFormant->load(), pWarmth->load(), pAir->load(), pComp->load());
 }
 
 // ---------------------------------------------------------------------------
