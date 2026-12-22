@@ -44,4 +44,10 @@
 - Перезагрузка без закрытия FL: RefTune удалён из Master slot 1 (стрелка слева у слота → Delete… → Confirm OK), старый DLL разблокирован → новый файл скопирован в `dist` → RefTune заново перетащен из браузера в Master slot 1; окно открыто, русские подписи читаются. → V (`fl_new_plugin.png`, `reftune_in_fl.png`)
 - Прибрано: запущенный агентом PluginManager (pid 17592) закрыт; FL64 (pid 15180) отвечает, не перезапускался, проект не закрывался. → V
 - НЕ проверено: звук автотюна на реальном голосе в FL — нужны 1–2 записи голоса и 1–2 песни-референса; RefTune стоит на Master slot 1 (для вокала можно перетащить на Insert-канал). → U
-- Git: правки UI + память — локальный коммит; remote не настроен, push не делался.
+- Git: правки UI + память — локальный коммит 1756e21.
+
+## 2026-12-23 — GitHub-репозиторий RefTune
+- По просьбе Ромки создан новый репозиторий: `CLaNcY88/RefTune`, visibility private, default branch `main`, URL https://github.com/CLaNcY88/RefTune → V (`gh repo view CLaNcY88/RefTune --json nameWithOwner,url,visibility,defaultBranchRef`).
+- `git remote add origin https://github.com/CLaNcY88/RefTune.git`; `git push -u origin main` → `[new branch] main -> main`, `branch 'main' set up to track 'origin/main'` → V (`git ls-remote origin`: `1756e217081e980a127e33a436f3f2d195d8a65e refs/heads/main`).
+- В коммит попали только отслеживаемые файлы (исходники, тесты, docs, память); `tools/`, `build/`, `dist/`, `src/`, `*.log` в `.gitignore`. Секретов в отслеживаемых файлах не найдено (grep по ключам/токенам; `.env`/`.pem` только внутри `tools/mingw64` — не в git). → V
+- Незакоммиченные `Source/VoiceFx.h/.cpp`, `Source/SpectrumBands.h` (черновик этапа 3, ещё не собирался) оставлены вне коммита. → U (не проверены сборкой)
