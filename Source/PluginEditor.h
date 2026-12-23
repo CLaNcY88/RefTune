@@ -3,6 +3,10 @@
 #include "PluginProcessor.h"
 #include "RefTuneLookAndFeel.h"
 
+#include <atomic>
+#include <memory>
+#include <thread>
+
 class RefTuneAudioProcessorEditor : public juce::AudioProcessorEditor,
                                     public juce::FileDragAndDropTarget,
                                     private juce::Timer
@@ -21,9 +25,25 @@ public:
     void fileDragExit (const juce::StringArray& files) override;
 
 private:
+    struct AnalysisJob
+    {
+        std::atomic<float> progress { 0.0f };
+        std::atomic<bool> done { false };
+        std::atomic<bool> cancel { false };
+        ReferenceProfile result;
+    };
+
     void timerCallback() override;
 
     void selectReferenceFile (const juce::File& file);
+    void startAnalysis (const juce::File& file);
+    void cancelAnalysis();
+    void finishAnalysis (ReferenceProfile result);
+    void applyActiveProfile();
+    void refreshProfiles();
+    void loadSavedProfile (int profileIndex);
+    void deleteSelectedProfile();
+
     void savePresetFile();
     void refreshUserPresets();
     void loadUserPreset (int userIndex);
@@ -34,6 +54,9 @@ private:
     void paintLeftCaptions (juce::Graphics&);
     void paintReferencePanel (juce::Graphics&);
     void paintBottomBar (juce::Graphics&);
+
+    juce::String analysisStatusText() const;
+    juce::String analysisRightText() const;
 
     RefTuneAudioProcessor& proc;
     RefTuneLookAndFeel lnf;
@@ -58,11 +81,22 @@ private:
 
     // right column
     juce::TextButton applyButton { juce::String::fromUTF8 ("Применить профиль к голосу") };
+    juce::ToggleButton matchEqToggle { "MatchEQ" };
     juce::Rectangle<int> dropZoneRect;
+    juce::ComboBox profileBox;
+    juce::TextButton deleteProfileButton { juce::String::fromUTF8 ("Удалить") };
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::String referenceName;
     bool dragging = false;
+
+    ReferenceProfile activeProfile;
+    juce::String analysisError;
+    float analysisProgress = 0.0f;
+    std::shared_ptr<AnalysisJob> analysisJob;
+    std::thread analysisThread;
+
+    juce::StringArray profileFiles;
 
     int activeUserPreset = -1;
     juce::StringArray userPresetFiles;

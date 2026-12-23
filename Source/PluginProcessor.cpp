@@ -182,10 +182,103 @@ juce::File RefTuneAudioProcessor::getPresetsFolder() const
                .getChildFile ("presets");
 }
 
+juce::String RefTuneAudioProcessor::getReferenceFilePath() const
+{
+    const juce::ScopedLock sl (profileLock);
+    return referenceFilePath;
+}
+
 void RefTuneAudioProcessor::setReferenceFilePath (const juce::String& path)
 {
-    referenceFilePath = path;
+    {
+        const juce::ScopedLock sl (profileLock);
+        referenceFilePath = path;
+    }
     apvts.state.setProperty ("referenceFilePath", path, nullptr);
+}
+
+ReferenceProfile RefTuneAudioProcessor::getReferenceProfile() const
+{
+    const juce::ScopedLock sl (profileLock);
+    return referenceProfile;
+}
+
+void RefTuneAudioProcessor::setReferenceProfile (const ReferenceProfile& profile, bool enableMatchEq)
+{
+    if (! profile.valid)
+        return;
+
+    {
+        const juce::ScopedLock sl (profileLock);
+        referenceProfile = profile;
+        if (profile.sourcePath.isNotEmpty())
+            referenceFilePath = profile.sourcePath;
+    }
+
+    for (int b = 0; b < refbands::kNumBands; ++b)
+        voiceFx.setMatchEqBandDb (b, profile.eq[(size_t) b]);
+
+    matchEqOn.store (enableMatchEq, std::memory_order_relaxed);
+    voiceFx.setMatchEqEnabled (enableMatchEq);
+
+    apvts.state.setProperty ("profileJson", profile.toJsonString(), nullptr);
+    apvts.state.setProperty ("matchEqOn", enableMatchEq, nullptr);
+    if (profile.sourcePath.isNotEmpty())
+        apvts.state.setProperty ("referenceFilePath", profile.sourcePath, nullptr);
+}
+
+void RefTuneAudioProcessor::setMatchEqEnabled (bool shouldBeEnabled)
+{
+    if (shouldBeEnabled && ! getReferenceProfile().valid)
+        shouldBeEnabled = false;
+
+    matchEqOn.store (shouldBeEnabled, std::memory_order_relaxed);
+    voiceFx.setMatchEqEnabled (shouldBeEnabled);
+    apvts.state.setProperty ("matchEqOn", shouldBeEnabled, nullptr);
+}
+
+void RefTuneAudioProcessor::applyReferenceProfile()
+{
+    const auto profile = getReferenceProfile();
+    if (! profile.valid)
+        return;
+
+    const int style = juce::jlimit (0, numBuiltinPresets - 1, profile.tuneStylePreset);
+    const auto& base = kBuiltinPresets[style];
+
+    // Brightness -> Air, density -> Compressor; dense mixes get a little less
+    // extra low-end warmth than dynamic ones (relative to the chosen style).
+    const float density = juce::jlimit (0.0f, 1.0f, profile.density);
+    const float brightness = juce::jmax (0.0f, profile.brightnessHz);
+    const float air = juce::jlimit (5.0f, 55.0f, 5.0f + (brightness - 1200.0f) / 75.0f);
+    const float comp = juce::jlimit (10.0f, 60.0f, 10.0f + density * 50.0f);
+    const float warmth = juce::jlimit (5.0f, 45.0f, base.warmth + (0.6f - density) * 25.0f);
+    const float values[] = { base.retune, base.correction, base.formant, warmth, air, comp };
+
+    applyingPreset.store (true);
+    for (int i = 0; i < 6; ++i)
+        if (auto* param = apvts.getParameter (kKnobIds[i]))
+            param->setValueNotifyingHost (param->convertTo0to1 (values[i]));
+
+    if (auto* presetParam = apvts.getParameter (refid::preset))
+        presetParam->setValueNotifyingHost (presetParam->convertTo0to1 ((float) style));
+
+    const bool autoKey = apvts.getRawParameterValue (refid::autoKey)->load() > 0.5f;
+    if (autoKey)
+    {
+        if (auto* keyParam = apvts.getParameter (refid::key))
+            keyParam->setValueNotifyingHost (keyParam->convertTo0to1 ((float) profile.keyIndex));
+        if (auto* scaleParam = apvts.getParameter (refid::scale))
+            scaleParam->setValueNotifyingHost (scaleParam->convertTo0to1 ((float) profile.scaleIndex));
+    }
+    applyingPreset.store (false);
+
+    for (int b = 0; b < refbands::kNumBands; ++b)
+        voiceFx.setMatchEqBandDb (b, profile.eq[(size_t) b]);
+
+    matchEqOn.store (true, std::memory_order_relaxed);
+    voiceFx.setMatchEqEnabled (true);
+    apvts.state.setProperty ("matchEqOn", true, nullptr);
 }
 
 // ---------------------------------------------------------------------------
@@ -238,8 +331,19 @@ void RefTuneAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 // ---------------------------------------------------------------------------
 void RefTuneAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
+    ReferenceProfile profile;
+    juce::String refPath;
+    {
+        const juce::ScopedLock sl (profileLock);
+        profile = referenceProfile;
+        refPath = referenceFilePath;
+    }
+
     auto state = apvts.copyState();
-    state.setProperty ("referenceFilePath", referenceFilePath, nullptr);
+    state.setProperty ("referenceFilePath", refPath, nullptr);
+    state.setProperty ("matchEqOn", matchEqOn.load (std::memory_order_relaxed), nullptr);
+    if (profile.valid)
+        state.setProperty ("profileJson", profile.toJsonString(), nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -252,8 +356,32 @@ void RefTuneAudioProcessor::setStateInformation (const void* data, int sizeInByt
         auto tree = juce::ValueTree::fromXml (*xml);
         if (tree.isValid() && tree.hasType (apvts.state.getType()))
         {
-            referenceFilePath = tree.getProperty ("referenceFilePath", "").toString();
+            const auto refPath = tree.getProperty ("referenceFilePath", "").toString();
+            const auto profileText = tree.getProperty ("profileJson", "").toString();
+            const bool wantMatchEq = (bool) tree.getProperty ("matchEqOn", false);
+
+            // Restoring the project must not trigger the preset -> knobs callbacks
+            // (they would overwrite the saved/profile-matched values with built-in defaults).
+            applyingPreset.store (true);
             apvts.replaceState (tree);
+            applyingPreset.store (false);
+
+            auto profile = profileText.isNotEmpty()
+                               ? ReferenceProfile::fromJsonString (profileText)
+                               : ReferenceProfile();
+            {
+                const juce::ScopedLock sl (profileLock);
+                referenceFilePath = refPath;
+                referenceProfile = profile.valid ? profile : ReferenceProfile();
+            }
+
+            if (profile.valid)
+                for (int b = 0; b < refbands::kNumBands; ++b)
+                    voiceFx.setMatchEqBandDb (b, profile.eq[(size_t) b]);
+
+            const bool eqOn = profile.valid && wantMatchEq;
+            matchEqOn.store (eqOn, std::memory_order_relaxed);
+            voiceFx.setMatchEqEnabled (eqOn);
         }
     }
 }

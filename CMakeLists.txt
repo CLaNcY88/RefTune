@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(RefTune VERSION 0.3.0 LANGUAGES C CXX)
+project(RefTune VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,8 @@ target_sources(RefTune PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/AutoTuneEngine.cpp
-    Source/VoiceFx.cpp)
+    Source/VoiceFx.cpp
+    Source/ReferenceAnalyzer.cpp)
 
 if(WIN32)
     # Embeds a Common Controls 6 manifest so TaskDialogIndirect resolves inside the plugin DLL.
@@ -48,7 +49,8 @@ target_compile_definitions(RefTune
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
-        JUCE_STRICT_REFCOUNTEDPOINTER=1)
+        JUCE_STRICT_REFCOUNTEDPOINTER=1
+        JUCE_USE_MP3AUDIOFORMAT=1)
 
 target_link_libraries(RefTune
     PRIVATE
@@ -79,10 +81,12 @@ if(REFTUNE_BUILD_TESTS)
     target_sources(RefTuneEngineTest PRIVATE
         tests/EngineTest.cpp
         Source/AutoTuneEngine.cpp
-        Source/VoiceFx.cpp)
+        Source/VoiceFx.cpp
+        Source/ReferenceAnalyzer.cpp)
     target_include_directories(RefTuneEngineTest PRIVATE Source)
-    target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
     target_link_libraries(RefTuneEngineTest PRIVATE
+        juce::juce_audio_formats
         juce::juce_dsp
         juce::juce_audio_basics
         juce::juce_core)

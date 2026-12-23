@@ -183,6 +183,11 @@ void VoiceFx::setMatchEqBandDb (int band, float db) noexcept
         refBandDb[(size_t) band].store (clampf (db, -30.0f, 30.0f), std::memory_order_relaxed);
 }
 
+void VoiceFx::setMatchEqEnabled (bool shouldBeEnabled) noexcept
+{
+    matchEqEnabled.store (shouldBeEnabled, std::memory_order_relaxed);
+}
+
 // ---------------------------------------------------------------------------
 void VoiceFx::process (float* const* channels, int numChannels, int numSamples,
                        float formantSt, float warmthPercent, float airPercent, float compPercent)

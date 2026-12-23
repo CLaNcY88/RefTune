@@ -4,6 +4,7 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include "AutoTuneEngine.h"
+#include "ReferenceAnalyzer.h"
 #include "VoiceFx.h"
 
 namespace refid
@@ -63,8 +64,15 @@ public:
 
     void applyPreset (int presetIndex);
 
-    juce::String getReferenceFilePath() const { return referenceFilePath; }
+    juce::String getReferenceFilePath() const;
     void setReferenceFilePath (const juce::String& path);
+
+    // Stage 4: reference profile (key/scale, 31-band curve, brightness, density, tempo).
+    ReferenceProfile getReferenceProfile() const;
+    void setReferenceProfile (const ReferenceProfile& profile, bool enableMatchEq = true);
+    void applyReferenceProfile();
+    void setMatchEqEnabled (bool shouldBeEnabled);
+    bool isMatchEqEnabled() const noexcept { return matchEqOn.load (std::memory_order_relaxed); }
 
     juce::File getPresetsFolder() const;
 
@@ -92,6 +100,9 @@ private:
     std::atomic<float>* pScale = nullptr;
 
     juce::String referenceFilePath;
+    mutable juce::CriticalSection profileLock;
+    ReferenceProfile referenceProfile;
+    std::atomic<bool> matchEqOn { false };
     std::atomic<bool> applyingPreset { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RefTuneAudioProcessor)

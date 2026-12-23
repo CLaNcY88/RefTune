@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -36,7 +37,14 @@ namespace
     {
         const auto e = ext.toLowerCase();
         return e == ".wav" || e == ".mp3" || e == ".flac" || e == ".ogg"
-            || e == ".aiff" || e == ".aif" || e == ".m4a";
+            || e == ".aiff" || e == ".aif";
+    }
+
+    juce::String formatHz (float hz)
+    {
+        if (hz >= 1000.0f)
+            return juce::String (hz / 1000.0f, 1) + utf8 (" кГц");
+        return juce::String (juce::roundToInt (hz)) + utf8 (" Гц");
     }
 
     juce::String midiNoteName (int midi)
@@ -55,8 +63,17 @@ RefTuneAudioProcessorEditor::RefTuneAudioProcessorEditor (RefTuneAudioProcessor&
     setWantsKeyboardFocus (false);
     setLookAndFeel (&lnf);
 
-    if (proc.getReferenceFilePath().isNotEmpty())
+    activeProfile = proc.getReferenceProfile();
+    if (activeProfile.valid)
+    {
+        referenceName = activeProfile.fileName.isNotEmpty()
+                            ? activeProfile.fileName
+                            : juce::File (activeProfile.sourcePath).getFileName();
+    }
+    else if (proc.getReferenceFilePath().isNotEmpty())
+    {
         referenceName = juce::File (proc.getReferenceFilePath()).getFileName();
+    }
 
     // ---- top bar -----------------------------------------------------------
     presetBox.setColour (juce::ComboBox::backgroundColourId, refui::panel2);
@@ -184,28 +201,67 @@ RefTuneAudioProcessorEditor::RefTuneAudioProcessorEditor (RefTuneAudioProcessor&
     addAndMakeVisible (autoKeyToggle);
     autoKeyAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (proc.apvts, refid::autoKey, autoKeyToggle);
 
-    // ---- right column: apply button ----------------------------------------
+    // ---- right column: apply button + MatchEQ ------------------------------
     applyButton.getProperties().set ("accent", true);
     applyButton.setColour (juce::TextButton::buttonColourId, refui::accent);
     applyButton.setColour (juce::TextButton::textColourOffId, refui::accentInk);
-    applyButton.onClick = [this]
-    {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::InfoIcon, "RefTune",
-            utf8 ("Анализ песни и MatchEQ появятся на этапе 4. Сейчас это каркас интерфейса (этап 1)."),
-            utf8 ("Ок"), this);
-    };
+    applyButton.setTooltip (utf8 ("Взять тональность, гамму, стиль тюна и кривую тембра из профиля песни"));
+    applyButton.onClick = [this] { applyActiveProfile(); };
+    applyButton.setEnabled (activeProfile.valid);
     addAndMakeVisible (applyButton);
+
+    matchEqToggle.setTooltip (utf8 ("Подгонять тембр голоса под кривую тембра референса (MatchEQ)"));
+    matchEqToggle.setColour (juce::ToggleButton::textColourId, refui::text);
+    matchEqToggle.setToggleState (proc.isMatchEqEnabled(), juce::dontSendNotification);
+    matchEqToggle.setEnabled (activeProfile.valid);
+    matchEqToggle.onClick = [this]
+    {
+        proc.setMatchEqEnabled (matchEqToggle.getToggleState());
+        repaint (kSplitX + 1, kTopH, kEditorW - kSplitX - 1, kEditorH - kTopH - kBottomH);
+    };
+    addAndMakeVisible (matchEqToggle);
+
+    // ---- saved reference profiles ------------------------------------------
+    profileBox.setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff111826));
+    profileBox.setColour (juce::ComboBox::textColourId, refui::text);
+    profileBox.setColour (juce::ComboBox::outlineColourId, refui::line);
+    profileBox.setColour (juce::ComboBox::arrowColourId, refui::muted);
+    profileBox.setJustificationType (juce::Justification::centredLeft);
+    profileBox.setTextWhenNothingSelected (utf8 ("Профилей пока нет"));
+    profileBox.onChange = [this]
+    {
+        const int id = profileBox.getSelectedId();
+        if (id >= 1)
+            loadSavedProfile (id - 1);
+    };
+    addAndMakeVisible (profileBox);
+
+    deleteProfileButton.setColour (juce::TextButton::buttonColourId, refui::panel2);
+    deleteProfileButton.setColour (juce::TextButton::textColourOffId, refui::text);
+    deleteProfileButton.setTooltip (utf8 ("Удалить выбранный профиль из библиотеки"));
+    deleteProfileButton.onClick = [this] { deleteSelectedProfile(); };
+    addAndMakeVisible (deleteProfileButton);
 
     // ---- preset combo items -------------------------------------------------
     refreshUserPresets();
+    refreshProfiles();
 
     setSize (kEditorW, kEditorH);
     startTimerHz (10);
+
+    // Old projects (pre-v0.4) remember the reference path but have no profile yet.
+    if (! activeProfile.valid && proc.getReferenceFilePath().isNotEmpty())
+    {
+        const juce::File oldRef (proc.getReferenceFilePath());
+        if (oldRef.existsAsFile() && isAudioFileExtension (oldRef.getFileExtension()))
+            startAnalysis (oldRef);
+    }
 }
 
 RefTuneAudioProcessorEditor::~RefTuneAudioProcessorEditor()
 {
     stopTimer();
+    cancelAnalysis();
     setLookAndFeel (nullptr);
 }
 
@@ -239,7 +295,10 @@ void RefTuneAudioProcessorEditor::resized()
 
     // right column
     dropZoneRect = { 530, 86, 410, 108 };
-    applyButton.setBounds (530, 402, 410, 36);
+    applyButton.setBounds (530, 400, 286, 34);
+    matchEqToggle.setBounds (824, 400, 116, 34);
+    profileBox.setBounds (530, 460, 294, 28);
+    deleteProfileButton.setBounds (832, 460, 108, 28);
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +372,7 @@ void RefTuneAudioProcessorEditor::paintLeftCaptions (juce::Graphics& g)
 
     g.setColour (refui::muted);
     g.setFont (refui::font (11.0f, false));
-    g.drawText (utf8 ("v0.3  ·  автотюн + тембр (формант/тепло/воздух/компресс)  ·  анализ песни — этап 4"),
+    g.drawText (utf8 ("v0.4  ·  автотюн + тембр + MatchEQ по песне-референсу"),
                 22, 398, 490, 16, juce::Justification::centredLeft, false);
 }
 
@@ -383,7 +442,13 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
             g.setColour (refui::muted);
             g.setFont (refui::font (10.5f, false));
-            g.drawText (utf8 ("Файл выбран  ·  анализ и кривая тембра — этап 4"),
+            const juce::String sub = analysisJob
+                ? utf8 ("Идёт анализ песни…")
+                : (analysisError.isNotEmpty()
+                       ? utf8 ("Ошибка анализа — подробности ниже")
+                       : (activeProfile.valid ? utf8 ("Анализ готов  ·  профиль сохранён в библиотеку")
+                                              : utf8 ("Файл выбран  ·  анализ не запускался")));
+            g.drawText (sub,
                         dropZoneRect.getX(), dropZoneRect.getY() + 74, dropZoneRect.getWidth(), 14,
                         juce::Justification::centred, true);
         }
@@ -392,35 +457,59 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
     // ---- progress track + status ------------------------------------------
     {
         const juce::Rectangle<float> bar (530.0f, 206.0f, 410.0f, 5.0f);
+        const bool failed = ! analysisJob && analysisError.isNotEmpty();
         g.setColour (juce::Colour (0xff1d2637));
         g.fillRoundedRectangle (bar, 2.5f);
 
-        g.setColour (refui::muted);
+        const float frac = analysisJob ? juce::jlimit (0.0f, 1.0f, analysisProgress)
+                                       : ((failed || ! activeProfile.valid) ? 0.0f : 1.0f);
+        if (frac > 0.0f)
+        {
+            g.setColour (refui::accent);
+            g.fillRoundedRectangle (bar.withWidth (juce::jmax (5.0f, bar.getWidth() * frac)), 2.5f);
+        }
+
+        g.setColour (failed ? refui::amber : refui::muted);
         g.setFont (refui::font (11.0f, false));
-        g.drawText (referenceName.isEmpty() ? utf8 ("Анализ: ожидает файл")
-                                            : utf8 ("Анализ: ") + referenceName,
-                    530, 216, 300, 16, juce::Justification::centredLeft, true);
-        g.drawText (referenceName.isEmpty() ? juce::String() : utf8 ("ожидает этапа 4"),
-                    830, 216, 110, 16, juce::Justification::centredRight, false);
+        g.drawText (analysisStatusText(), 530, 216, 280, 16, juce::Justification::centredLeft, true);
+        g.drawText (analysisRightText(), 810, 216, 130, 16, juce::Justification::centredRight, true);
     }
 
     // ---- found boxes -------------------------------------------------------
     {
-        struct Box { juce::Rectangle<float> r; juce::String caption; juce::String value; };
+        const juce::String keyScale = activeProfile.valid
+            ? ReferenceAnalyzer::getKeyName (activeProfile.keyIndex) + " "
+                  + ReferenceAnalyzer::getScaleShortName (activeProfile.scaleIndex)
+            : utf8 ("—");
+        const juce::String bpmText = (activeProfile.valid && activeProfile.bpm > 0.0f)
+            ? juce::String (juce::roundToInt (activeProfile.bpm)) + " BPM"
+            : utf8 ("—");
+        const juce::String brightDensity = activeProfile.valid
+            ? (activeProfile.brightnessHz > 0.0f ? formatHz (activeProfile.brightnessHz) : utf8 ("—"))
+                  + " · " + juce::String (juce::roundToInt (juce::jlimit (0.0f, 1.0f, activeProfile.density) * 100.0f)) + "%"
+            : utf8 ("—");
+
+        struct Box { juce::Rectangle<float> r; juce::String caption; juce::String value; float captionSize; };
         const Box boxes[] = {
-            { { 530.0f, 240.0f, 130.0f, 54.0f }, utf8 ("НАЙДЕНО"), utf8 ("—") },
-            { { 668.0f, 240.0f, 130.0f, 54.0f }, utf8 ("ТЕМП"),    utf8 ("—") },
-            { { 806.0f, 240.0f, 134.0f, 54.0f }, utf8 ("ЯРКОСТЬ"), utf8 ("—") },
+            { { 530.0f, 240.0f, 130.0f, 54.0f }, utf8 ("НАЙДЕНО"), keyScale, 10.0f },
+            { { 668.0f, 240.0f, 130.0f, 54.0f }, utf8 ("ТЕМП"), bpmText, 10.0f },
+            { { 806.0f, 240.0f, 134.0f, 54.0f }, utf8 ("ЯРКОСТЬ / ПЛОТН."), brightDensity, 9.5f },
         };
         for (const auto& b : boxes)
         {
             fillRounded (g, b.r, 11.0f, juce::Colour (0xff111826), refui::line);
             g.setColour (refui::muted);
-            g.setFont (refui::font (10.0f, true));
+            g.setFont (refui::font (b.captionSize, true));
             g.drawText (b.caption, (int) b.r.getX() + 11, (int) b.r.getY() + 8, (int) b.r.getWidth() - 20, 12,
                         juce::Justification::centredLeft, false);
             g.setColour (refui::text);
-            g.setFont (refui::font (15.0f, true));
+
+            const float avail = b.r.getWidth() - 20.0f;
+            float valueSize = 15.0f;
+            while (valueSize > 9.5f
+                   && juce::GlyphArrangement::getStringWidth (refui::font (valueSize, true), b.value) > avail)
+                valueSize -= 0.5f;
+            g.setFont (refui::font (valueSize, true));
             g.drawText (b.value,
                         (int) b.r.getX() + 11, (int) b.r.getY() + 24, (int) b.r.getWidth() - 20, 20,
                         juce::Justification::centredLeft, false);
@@ -434,7 +523,8 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         g.setColour (refui::muted);
         g.setFont (refui::font (10.0f, true));
-        g.drawText (utf8 ("КРИВАЯ ТЕМБРА ИЗ ПЕСНИ"), 542, 312, 220, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("КРИВАЯ ТЕМБРА (31 ПОЛОСА, 1/3 ОКТАВЫ)"), 542, 312, 250, 12,
+                    juce::Justification::centredLeft, false);
 
         // legend
         g.setFont (refui::font (10.0f, false));
@@ -448,71 +538,89 @@ void RefTuneAudioProcessorEditor::paintReferencePanel (juce::Graphics& g)
 
         const juce::Rectangle<float> graph (542.0f, 336.0f, 386.0f, 46.0f);
 
-        g.setColour (juce::Colour (0xff1d2839));
-        for (int i = 1; i <= 3; ++i)
+        // grid: -18, -9, 0, +9, +18 dB (centre line is 0 dB)
+        for (int i = 0; i <= 4; ++i)
+        {
+            g.setColour (i == 2 ? juce::Colour (0xff2a3a52) : juce::Colour (0xff1d2839));
             g.fillRect (graph.getX(), graph.getY() + graph.getHeight() * (float) i / 4.0f, graph.getWidth(), 1.0f);
-
-        auto refY = [] (float t)
-        {
-            return 0.58f - 0.34f * std::exp (-std::pow ((t - 0.62f) / 0.27f, 2.0f)) + 0.04f * std::sin (t * 9.0f + 1.0f);
-        };
-        auto myY = [] (float t)
-        {
-            return 0.64f - 0.28f * std::exp (-std::pow ((t - 0.68f) / 0.30f, 2.0f)) + 0.03f * std::sin (t * 9.0f + 1.3f);
-        };
-        auto toY = [&graph] (float v)
-        {
-            return graph.getY() + juce::jlimit (0.0f, 1.0f, v) * graph.getHeight();
-        };
-
-        const int steps = 64;
-        juce::Path refLine, myLine;
-        for (int i = 0; i <= steps; ++i)
-        {
-            const float t = (float) i / (float) steps;
-            const float x = graph.getX() + t * graph.getWidth();
-            if (i == 0) { refLine.startNewSubPath (x, toY (refY (t))); myLine.startNewSubPath (x, toY (myY (t))); }
-            else        { refLine.lineTo (x, toY (refY (t)));         myLine.lineTo (x, toY (myY (t))); }
         }
 
-        juce::Path refFill (refLine);
-        refFill.lineTo (graph.getRight(), graph.getBottom());
-        refFill.lineTo (graph.getX(), graph.getBottom());
-        refFill.closeSubPath();
-        juce::ColourGradient fillGrad (refui::blue.withAlpha (0.22f), 0.0f, graph.getY(),
-                                       refui::blue.withAlpha (0.0f), 0.0f, graph.getBottom(), false);
-        g.setGradientFill (fillGrad);
-        g.fillPath (refFill);
+        if (! activeProfile.valid)
+        {
+            g.setColour (refui::muted);
+            g.setFont (refui::font (11.0f, false));
+            g.drawText (analysisJob ? utf8 ("Считаю кривую тембра…")
+                                    : utf8 ("Кривая появится после анализа песни"),
+                        graph.toNearestInt(), juce::Justification::centred, false);
+        }
+        else
+        {
+            auto toX = [&graph] (int band)
+            {
+                return graph.getX() + (float) band / (float) (refbands::kNumBands - 1) * graph.getWidth();
+            };
+            auto toY = [&graph] (float db)
+            {
+                return graph.getY() + (0.5f - juce::jlimit (-18.0f, 18.0f, db) / 36.0f) * graph.getHeight();
+            };
 
-        g.setColour (refui::blue.withAlpha (0.8f));
-        g.strokePath (refLine, juce::PathStrokeType (1.8f));
+            juce::Path refLine;
+            for (int b = 0; b < refbands::kNumBands; ++b)
+            {
+                const float x = toX (b), y = toY (activeProfile.eq[(size_t) b]);
+                if (b == 0) refLine.startNewSubPath (x, y);
+                else        refLine.lineTo (x, y);
+            }
 
-        juce::Path dashedCurve;
-        const float curveDashes[] = { 5.0f, 4.0f };
-        juce::PathStrokeType (1.6f).createDashedStroke (dashedCurve, myLine, curveDashes, 2);
-        g.setColour (refui::accent.withAlpha (0.8f));
-        g.strokePath (dashedCurve, juce::PathStrokeType (1.6f));
+            juce::Path refFill (refLine);
+            refFill.lineTo (graph.getRight(), graph.getBottom());
+            refFill.lineTo (graph.getX(), graph.getBottom());
+            refFill.closeSubPath();
+            juce::ColourGradient fillGrad (refui::blue.withAlpha (0.22f), 0.0f, graph.getY(),
+                                           refui::blue.withAlpha (0.0f), 0.0f, graph.getBottom(), false);
+            g.setGradientFill (fillGrad);
+            g.fillPath (refFill);
 
-        g.setColour (refui::muted.withAlpha (0.7f));
-        g.setFont (refui::font (9.5f, false));
-        g.drawText (utf8 ("пример графика"), 852, 362, 68, 12, juce::Justification::centredRight, false);
+            g.setColour (refui::blue);
+            g.strokePath (refLine, juce::PathStrokeType (1.8f));
+
+            float voiceBands[refbands::kNumBands];
+            if (proc.getVoiceFx().getVoiceCurveDb (voiceBands))
+            {
+                juce::Path myLine;
+                for (int b = 0; b < refbands::kNumBands; ++b)
+                {
+                    const float x = toX (b), y = toY (voiceBands[b]);
+                    if (b == 0) myLine.startNewSubPath (x, y);
+                    else        myLine.lineTo (x, y);
+                }
+                juce::Path dashedCurve;
+                const float curveDashes[] = { 5.0f, 4.0f };
+                juce::PathStrokeType (1.6f).createDashedStroke (dashedCurve, myLine, curveDashes, 2);
+                g.setColour (refui::accent.withAlpha (0.9f));
+                g.strokePath (dashedCurve, juce::PathStrokeType (1.6f));
+            }
+            else
+            {
+                g.setColour (refui::muted.withAlpha (0.7f));
+                g.setFont (refui::font (9.5f, false));
+                g.drawText (utf8 ("твой голос — при звуке"), 812, 362, 108, 12,
+                            juce::Justification::centredRight, false);
+            }
+        }
     }
 
     // ---- saved profiles ----------------------------------------------------
-    drawCaption (g, utf8 ("СОХРАНЁННЫЕ ПРОФИЛИ"), 530, 452, 300);
-    g.setColour (refui::muted);
-    g.setFont (refui::font (11.5f, false));
-    g.drawText (utf8 ("Пока пусто — профили из песен появятся на этапе 4."),
-                530, 474, 410, 16, juce::Justification::centredLeft, false);
+    drawCaption (g, utf8 ("СОХРАНЁННЫЕ ПРОФИЛИ"), 530, 442, 250);
 
     // ---- how-it-works box --------------------------------------------------
     {
-        const juce::Rectangle<float> box (530.0f, 500.0f, 410.0f, 98.0f);
+        const juce::Rectangle<float> box (530.0f, 498.0f, 410.0f, 98.0f);
         fillRounded (g, box, 11.0f, juce::Colour (0xff151c29), refui::line);
 
         g.setColour (refui::muted);
         g.setFont (refui::font (10.0f, true));
-        g.drawText (utf8 ("ЧТО ДАЁТ АНАЛИЗ ПЕСНИ"), 542, 509, 300, 12, juce::Justification::centredLeft, false);
+        g.drawText (utf8 ("ЧТО ДАЁТ АНАЛИЗ ПЕСНИ"), 542, 506, 300, 12, juce::Justification::centredLeft, false);
 
         g.setColour (juce::Colour (0xffb9c6d8));
         g.setFont (refui::font (11.0f, false));
@@ -710,14 +818,203 @@ void RefTuneAudioProcessorEditor::loadUserPreset (int userIndex)
 }
 
 // ---------------------------------------------------------------------------
+// Stage 4: reference analysis on a worker thread, profile library, MatchEQ.
+// ---------------------------------------------------------------------------
 void RefTuneAudioProcessorEditor::selectReferenceFile (const juce::File& file)
 {
     if (! file.existsAsFile())
         return;
 
-    proc.setReferenceFilePath (file.getFullPathName());
     referenceName = file.getFileName();
+    proc.setReferenceFilePath (file.getFullPathName());
+    startAnalysis (file);
     repaint();
+}
+
+void RefTuneAudioProcessorEditor::startAnalysis (const juce::File& file)
+{
+    cancelAnalysis();
+
+    analysisError.clear();
+    analysisProgress = 0.0f;
+
+    auto job = std::make_shared<AnalysisJob>();
+    analysisJob = job;
+    analysisThread = std::thread ([job, file]
+    {
+        ReferenceProfile result = ReferenceAnalyzer::analyzeFile (
+            file,
+            [job] (float p) { job->progress.store (p, std::memory_order_relaxed); },
+            [job] { return job->cancel.load (std::memory_order_relaxed); });
+        job->result = std::move (result);
+        job->done.store (true, std::memory_order_release);
+    });
+
+    repaint();
+}
+
+void RefTuneAudioProcessorEditor::cancelAnalysis()
+{
+    if (analysisJob)
+        analysisJob->cancel.store (true, std::memory_order_relaxed);
+    if (analysisThread.joinable())
+        analysisThread.join();
+    analysisJob.reset();
+}
+
+void RefTuneAudioProcessorEditor::finishAnalysis (ReferenceProfile result)
+{
+    analysisProgress = 1.0f;
+    if (! result.valid)
+    {
+        analysisError = result.error.isNotEmpty() ? result.error : utf8 ("не удалось проанализировать файл");
+        repaint();
+        return;
+    }
+
+    analysisError.clear();
+    result.fileName = result.fileName.isNotEmpty() ? result.fileName : referenceName;
+
+    // Save the profile into the library automatically.
+    const auto folder = ReferenceAnalyzer::getProfilesFolder();
+    folder.createDirectory();
+    juce::String base = juce::File::createLegalFileName (
+        juce::File (result.fileName).getFileNameWithoutExtension());
+    if (base.isEmpty())
+        base = "reference";
+    const auto profileFile = folder.getChildFile (base + ".json");
+    result.profilePath = profileFile.getFullPathName();
+    result.saveToFile (profileFile);
+
+    activeProfile = result;
+    referenceName = result.fileName;
+    proc.setReferenceFilePath (result.sourcePath);
+    proc.setReferenceProfile (result, true);
+    proc.applyReferenceProfile();
+    matchEqToggle.setToggleState (proc.isMatchEqEnabled(), juce::dontSendNotification);
+    refreshProfiles();
+    repaint();
+}
+
+void RefTuneAudioProcessorEditor::applyActiveProfile()
+{
+    if (! activeProfile.valid)
+        return;
+
+    proc.setReferenceProfile (activeProfile, true);
+    proc.applyReferenceProfile();
+    matchEqToggle.setToggleState (proc.isMatchEqEnabled(), juce::dontSendNotification);
+    repaint();
+}
+
+void RefTuneAudioProcessorEditor::refreshProfiles()
+{
+    profileFiles.clear();
+    profileBox.clear (juce::dontSendNotification);
+
+    const auto folder = ReferenceAnalyzer::getProfilesFolder();
+    if (folder.isDirectory())
+    {
+        auto files = folder.findChildFiles (juce::File::findFiles, false, "*.json");
+        std::sort (files.begin(), files.end(), [] (const juce::File& a, const juce::File& b)
+        {
+            return a.getFileNameWithoutExtension().compareNatural (b.getFileNameWithoutExtension()) < 0;
+        });
+
+        for (int i = 0; i < files.size(); ++i)
+        {
+            profileFiles.add (files[i].getFullPathName());
+            profileBox.addItem (files[i].getFileNameWithoutExtension(), i + 1);
+        }
+    }
+
+    int selectedId = 0;
+    if (activeProfile.valid && activeProfile.profilePath.isNotEmpty())
+    {
+        const int idx = profileFiles.indexOf (activeProfile.profilePath);
+        if (idx >= 0)
+            selectedId = idx + 1;
+    }
+    profileBox.setSelectedId (selectedId, juce::dontSendNotification);
+    profileBox.setTextWhenNothingSelected (profileFiles.isEmpty()
+                                               ? utf8 ("Профилей пока нет")
+                                               : utf8 ("Выбери профиль из библиотеки"));
+    deleteProfileButton.setEnabled (selectedId > 0);
+}
+
+void RefTuneAudioProcessorEditor::loadSavedProfile (int profileIndex)
+{
+    if (profileIndex < 0 || profileIndex >= profileFiles.size())
+        return;
+
+    auto profile = ReferenceProfile::loadFromFile (juce::File (profileFiles[profileIndex]));
+    if (! profile.valid)
+    {
+        analysisError = profile.error.isNotEmpty() ? profile.error : utf8 ("не удалось прочитать профиль");
+        repaint();
+        return;
+    }
+
+    cancelAnalysis();
+    analysisError.clear();
+    analysisProgress = 1.0f;
+
+    if (profile.fileName.isEmpty())
+        profile.fileName = juce::File (profileFiles[profileIndex]).getFileNameWithoutExtension();
+    profile.profilePath = profileFiles[profileIndex];
+
+    activeProfile = profile;
+    referenceName = profile.fileName;
+    if (profile.sourcePath.isNotEmpty())
+        proc.setReferenceFilePath (profile.sourcePath);
+    proc.setReferenceProfile (profile, true);
+    proc.applyReferenceProfile();
+    matchEqToggle.setToggleState (proc.isMatchEqEnabled(), juce::dontSendNotification);
+    refreshProfiles();
+    repaint();
+}
+
+void RefTuneAudioProcessorEditor::deleteSelectedProfile()
+{
+    const int id = profileBox.getSelectedId();
+    if (id <= 0 || id - 1 >= profileFiles.size())
+        return;
+
+    const juce::File file (profileFiles[(size_t) (id - 1)]);
+    const bool removed = ! file.existsAsFile() || file.deleteFile();
+
+    if (removed && activeProfile.profilePath == file.getFullPathName())
+        activeProfile.profilePath.clear();
+
+    refreshProfiles();
+    repaint();
+}
+
+juce::String RefTuneAudioProcessorEditor::analysisStatusText() const
+{
+    if (analysisJob)
+    {
+        const int pct = juce::roundToInt (juce::jlimit (0.0f, 1.0f, analysisProgress) * 100.0f);
+        return utf8 ("Анализ: ") + referenceName + " — " + juce::String (pct) + "%";
+    }
+    if (analysisError.isNotEmpty())
+        return utf8 ("Ошибка: ") + analysisError;
+    if (activeProfile.valid)
+        return utf8 ("Анализ готов: ") + activeProfile.fileName;
+    if (referenceName.isNotEmpty())
+        return utf8 ("Файл выбран — анализ не запущен");
+    return utf8 ("Анализ: ожидает файл");
+}
+
+juce::String RefTuneAudioProcessorEditor::analysisRightText() const
+{
+    if (analysisJob)
+        return {};
+    if (analysisError.isNotEmpty())
+        return utf8 ("не удалось");
+    if (activeProfile.valid)
+        return utf8 ("стиль: ") + ReferenceAnalyzer::getTuneStyleName (activeProfile.tuneStylePreset);
+    return utf8 ("WAV · MP3 · FLAC · OGG");
 }
 
 bool RefTuneAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
@@ -759,7 +1056,7 @@ void RefTuneAudioProcessorEditor::mouseUp (const juce::MouseEvent& e)
         return;
 
     chooser = std::make_unique<juce::FileChooser> (utf8 ("Выбери песню-референс"), juce::File(),
-                                                   "*.wav;*.mp3;*.flac;*.ogg;*.aiff;*.aif;*.m4a");
+                                                   "*.wav;*.mp3;*.flac;*.ogg;*.aiff;*.aif");
     chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                           [this] (const juce::FileChooser& fc)
                           {
@@ -772,6 +1069,35 @@ void RefTuneAudioProcessorEditor::mouseUp (const juce::MouseEvent& e)
 // ---------------------------------------------------------------------------
 void RefTuneAudioProcessorEditor::timerCallback()
 {
+    // ---- periodic reference-analysis polling --------------------------------
+    if (analysisJob)
+    {
+        const float p = juce::jlimit (0.0f, 1.0f, analysisJob->progress.load (std::memory_order_relaxed));
+        if (std::abs (p - analysisProgress) > 0.002f)
+        {
+            analysisProgress = p;
+            repaint (kSplitX + 1, kTopH, kEditorW - kSplitX - 1, kEditorH - kTopH - kBottomH);
+        }
+
+        if (analysisJob->done.load (std::memory_order_acquire))
+        {
+            if (analysisThread.joinable())
+                analysisThread.join();
+            ReferenceProfile result = std::move (analysisJob->result);
+            analysisJob.reset();
+            finishAnalysis (std::move (result));
+        }
+    }
+
+    const bool profileReady = activeProfile.valid && analysisJob == nullptr;
+    if (applyButton.isEnabled() != profileReady)
+        applyButton.setEnabled (profileReady);
+    if (matchEqToggle.isEnabled() != activeProfile.valid)
+        matchEqToggle.setEnabled (activeProfile.valid);
+    if (matchEqToggle.getToggleState() != proc.isMatchEqEnabled())
+        matchEqToggle.setToggleState (proc.isMatchEqEnabled(), juce::dontSendNotification);
+    deleteProfileButton.setEnabled (profileBox.getSelectedId() > 0);
+
     for (int i = 0; i < 6; ++i)
         knobValueLabels[(size_t) i].setText (knobs[(size_t) i].getTextFromValue (knobs[(size_t) i].getValue()),
                                              juce::dontSendNotification);
@@ -794,6 +1120,10 @@ void RefTuneAudioProcessorEditor::timerCallback()
 
     if (presetBox.getSelectedId() != wantId)
         presetBox.setSelectedId (wantId, juce::dontSendNotification);
+
+    // live "твой голос" curve while a reference profile is active
+    if (activeProfile.valid)
+        repaint (530, 304, 410, 88);
 
     // sample rate badge may change after the host prepares the plugin
     repaint (0, kEditorH - kBottomH, kEditorW, kBottomH);

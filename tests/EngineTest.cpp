@@ -3,12 +3,15 @@
 // Run:   build\RefTuneEngineTest_artefacts\Release\RefTuneEngineTest.exe
 
 #include "AutoTuneEngine.h"
+#include "ReferenceAnalyzer.h"
 #include "VoiceFx.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -228,6 +231,158 @@ FxRunResult runFx (double sr, const std::vector<float>& in, int blockSize, int c
             }
     }
     return r;
+}
+
+FxRunResult runFxMatchEq (double sr, const std::vector<float>& in, int blockSize, int channels,
+                          const float* refBands, bool* curveValidOut = nullptr)
+{
+    VoiceFx fx;
+    fx.prepare (sr, channels);
+    for (int b = 0; b < refbands::kNumBands; ++b)
+        fx.setMatchEqBandDb (b, refBands[b]);
+    fx.setMatchEqEnabled (true);
+
+    FxRunResult r;
+    r.latency = fx.getLatencySamples();
+    const int n = (int) in.size();
+    for (int ch = 0; ch < channels; ++ch)
+        r.out[ch].assign ((size_t) n, 0.0f);
+
+    std::vector<float> chans[2];
+    for (int ch = 0; ch < channels; ++ch)
+        chans[ch].resize ((size_t) blockSize, 0.0f);
+
+    for (int pos = 0; pos < n; pos += blockSize)
+    {
+        const int len = std::min (blockSize, n - pos);
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < len; ++i)
+                chans[ch][(size_t) i] = in[(size_t) (pos + i)];
+
+        float* ptrs[2] = { chans[0].data(), channels > 1 ? chans[1].data() : nullptr };
+        fx.process (ptrs, channels, len, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        for (int ch = 0; ch < channels; ++ch)
+            for (int i = 0; i < len; ++i)
+            {
+                const float v = chans[ch][(size_t) i];
+                if (! std::isfinite (v))
+                    r.bad = true;
+                r.out[ch][(size_t) (pos + i)] = v;
+            }
+    }
+
+    if (curveValidOut != nullptr)
+    {
+        float curve[refbands::kNumBands];
+        *curveValidOut = fx.getVoiceCurveDb (curve);
+    }
+    return r;
+}
+
+// ---- stage 4 test helpers ------------------------------------------------
+bool writeWavFile (const juce::File& file, double sr, const std::vector<float>& mono)
+{
+    juce::WavAudioFormat wav;
+    auto stream = file.createOutputStream();
+    if (stream == nullptr)
+        return false;
+
+    std::unique_ptr<juce::AudioFormatWriter> writer (
+        wav.createWriterFor (stream.get(), sr, 1, 16, {}, 0));
+    if (writer == nullptr)
+        return false;
+
+    stream.release(); // the writer owns the stream now
+    const float* chans[] = { mono.data() };
+    const bool ok = writer->writeFromFloatArrays (chans, 1, (int) mono.size());
+    writer.reset();
+    return ok;
+}
+
+void appendChord (std::vector<float>& out, double sr, double seconds,
+                  const std::vector<int>& midis, double level = 0.18)
+{
+    const int n = (int) std::llround (sr * seconds);
+    const int start = (int) out.size();
+    out.resize ((size_t) (start + n), 0.0f);
+    const double ampPer = level / (double) std::max<size_t> (1, midis.size());
+
+    for (int i = 0; i < n; ++i)
+    {
+        const double t = (double) i / sr;
+        const double env = std::min (1.0, t / 0.02) * std::min (1.0, std::max (0.0, seconds - t) / 0.02);
+        double v = 0.0;
+        for (int m : midis)
+        {
+            const double f = 440.0 * std::pow (2.0, (m - 69) / 12.0);
+            for (int h = 1; h <= 5; ++h)
+                v += std::sin (2.0 * kPi * (double) h * f * t) / (double) h;
+        }
+        out[(size_t) (start + i)] = (float) (ampPer * env * v);
+    }
+}
+
+std::vector<float> makeClickTrack (double sr, double seconds, double bpm)
+{
+    const int n = (int) std::llround (sr * seconds);
+    std::vector<float> x ((size_t) n, 0.0f);
+    const double beat = 60.0 / bpm;
+    const int burst = (int) std::llround (0.05 * sr);
+    unsigned int seed = 12345u;
+
+    for (double t = 0.05; t < seconds - 0.1; t += beat)
+    {
+        const int s0 = (int) std::llround (t * sr);
+        for (int i = 0; i < burst && s0 + i < n; ++i)
+        {
+            const double tt = (double) i / sr;
+            const double env = std::exp (-tt / 0.012);
+            seed = seed * 1664525u + 1013904223u;
+            const double noise = ((double) (seed >> 8) / 16777216.0) * 2.0 - 1.0;
+            x[(size_t) (s0 + i)] += (float) (0.35 * env * (0.7 * std::sin (2.0 * kPi * 180.0 * tt) + 0.5 * noise));
+        }
+    }
+    return x;
+}
+
+std::vector<float> makeWhiteNoise (double sr, double seconds, float amp, unsigned int seed)
+{
+    const int n = (int) std::llround (sr * seconds);
+    std::vector<float> x ((size_t) n);
+    for (int i = 0; i < n; ++i)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        x[(size_t) i] = amp * (((float) (seed >> 8) / 8388608.0f) - 1.0f);
+    }
+    return x;
+}
+
+std::vector<float> makeLowPassedNoise (double sr, double seconds, float amp, double cutoffHz, unsigned int seed)
+{
+    auto x = makeWhiteNoise (sr, seconds, amp, seed);
+    const float a = (float) std::exp (-2.0 * kPi * cutoffHz / sr);
+    float y = 0.0f;
+    float mx = 1.0e-9f;
+    for (float& v : x)
+    {
+        y = (1.0f - a) * v + a * y;
+        v = y;
+        mx = std::max (mx, std::abs (v));
+    }
+    for (float& v : x)
+        v *= amp / mx;
+    return x;
+}
+
+std::vector<float> makeLevelNoise (double sr, double seconds, float quiet, float loud,
+                                   double segmentSeconds, unsigned int seed)
+{
+    auto x = makeWhiteNoise (sr, seconds, 1.0f, seed);
+    const int segLen = std::max (1, (int) std::llround (segmentSeconds * sr));
+    for (int i = 0; i < (int) x.size(); ++i)
+        x[(size_t) i] *= ((i / segLen) % 2 == 0) ? quiet : loud;
+    return x;
 }
 
 // Windowed single-bin DFT power (arbitrary units, consistent across calls).
@@ -681,6 +836,256 @@ int main()
             maxDiff = std::max (maxDiff, (double) std::abs (r.out[0][i] - r.out[1][i]));
         check (maxDiff < 1.0e-5, "VoiceFx стерео: L и R одинаковы при одинаковом входе",
                fmt1 ("макс разница %.2e", maxDiff));
+    }
+
+    // =====================================================================
+    // Stage 4: ReferenceAnalyzer (WAV/MP3, key, tempo, timbre) + MatchEQ
+    // =====================================================================
+    {
+        const double srA = 48000.0;
+        const auto tmpDir = juce::File::getSpecialLocation (juce::File::tempDirectory);
+
+        auto analyzeSamples = [&] (const char* name, const std::vector<float>& samples)
+        {
+            const juce::File f = tmpDir.getChildFile (juce::String ("reftune_test_") + name + ".wav");
+            ReferenceProfile p;
+            if (! writeWavFile (f, srA, samples))
+            {
+                p.error = "write WAV failed";
+                return p;
+            }
+            p = ReferenceAnalyzer::analyzeFile (f);
+            f.deleteFile();
+            return p;
+        };
+
+        auto curvePowerMeanDb = [] (const ReferenceProfile& p)
+        {
+            double s = 0.0;
+            int n = 0;
+            for (int b = refbands::kMeanFirst; b <= refbands::kMeanLast; ++b)
+            {
+                s += std::pow (10.0, (double) p.eq[(size_t) b] / 10.0);
+                ++n;
+            }
+            return n > 0 && s > 0.0 ? 10.0 * std::log10 (s / (double) n) : 0.0;
+        };
+
+        // ---- key + scale: C major and A natural minor progressions --------
+        std::vector<float> cMaj;
+        appendChord (cMaj, srA, 1.2, { 60, 64, 67 });
+        appendChord (cMaj, srA, 1.2, { 53, 57, 60 });
+        appendChord (cMaj, srA, 1.2, { 55, 59, 62 });
+        appendChord (cMaj, srA, 1.2, { 60, 64, 67 });
+        const auto pC = analyzeSamples ("cmaj", cMaj);
+        check (pC.valid, "Анализ WAV: файл читается", pC.error.toStdString());
+        if (pC.valid)
+        {
+            char buf[160];
+            std::snprintf (buf, sizeof (buf), "найдено %s %s",
+                           ReferenceAnalyzer::getKeyName (pC.keyIndex).toRawUTF8(),
+                           ReferenceAnalyzer::getScaleName (pC.scaleIndex).toRawUTF8());
+            check (pC.keyIndex == 0 && pC.scaleIndex == 1, "Анализ: C-dur прогрессия -> C Major", buf);
+        }
+
+        std::vector<float> aMin;
+        appendChord (aMin, srA, 1.2, { 57, 60, 64 });
+        appendChord (aMin, srA, 1.2, { 50, 53, 57 });
+        appendChord (aMin, srA, 1.2, { 52, 55, 59 });
+        appendChord (aMin, srA, 1.2, { 57, 60, 64 });
+        const auto pA = analyzeSamples ("amin", aMin);
+        check (pA.valid, "Анализ WAV: a-moll прогрессия читается", pA.error.toStdString());
+        if (pA.valid)
+        {
+            char buf[160];
+            std::snprintf (buf, sizeof (buf), "найдено %s %s",
+                           ReferenceAnalyzer::getKeyName (pA.keyIndex).toRawUTF8(),
+                           ReferenceAnalyzer::getScaleName (pA.scaleIndex).toRawUTF8());
+            check (pA.keyIndex == 9 && pA.scaleIndex == 2, "Анализ: Am прогрессия -> A Natural Minor", buf);
+        }
+
+        // ---- tempo + tune style -------------------------------------------
+        const auto p128 = analyzeSamples ("tempo128", makeClickTrack (srA, 10.0, 128.0));
+        check (p128.valid, "Анализ: клик-трек 128 BPM читается", p128.error.toStdString());
+        if (p128.valid)
+        {
+            char buf[160];
+            std::snprintf (buf, sizeof (buf), "BPM %.1f, стиль %s", (double) p128.bpm,
+                           ReferenceAnalyzer::getTuneStyleName (p128.tuneStylePreset).toRawUTF8());
+            check (std::abs (p128.bpm - 128.0f) <= 2.5f, "Анализ: темп 128 BPM (±2.5)", buf);
+            check (p128.tuneStylePreset == 3, "Анализ: 128 BPM -> стиль Trap — Hard", buf);
+        }
+
+        const auto p100 = analyzeSamples ("tempo100", makeClickTrack (srA, 10.0, 100.0));
+        check (p100.valid, "Анализ: клик-трек 100 BPM читается", p100.error.toStdString());
+        if (p100.valid)
+        {
+            char buf[160];
+            std::snprintf (buf, sizeof (buf), "BPM %.1f, стиль %s", (double) p100.bpm,
+                           ReferenceAnalyzer::getTuneStyleName (p100.tuneStylePreset).toRawUTF8());
+            check (std::abs (p100.bpm - 100.0f) <= 2.5f, "Анализ: темп 100 BPM (±2.5)", buf);
+            check (p100.tuneStylePreset == 1, "Анализ: 100 BPM -> стиль Pop", buf);
+        }
+
+        // ---- brightness + 31-band timbre curve ----------------------------
+        const auto pBright = analyzeSamples ("bright", makeWhiteNoise (srA, 4.0, 0.2f, 5u));
+        const auto pDark = analyzeSamples ("dark", makeLowPassedNoise (srA, 4.0, 0.2f, 350.0, 6u));
+        check (pBright.valid && pDark.valid, "Анализ: белый и тёмный шум читаются");
+        if (pBright.valid && pDark.valid)
+        {
+            char buf[192];
+            std::snprintf (buf, sizeof (buf), "белый %.0f Гц, тёмный %.0f Гц",
+                           (double) pBright.brightnessHz, (double) pDark.brightnessHz);
+            check (pBright.brightnessHz > pDark.brightnessHz * 3.0,
+                   "Анализ: яркость (центроид) белого шума заметно выше тёмного", buf);
+
+            const int bLow = refbands::bandForFrequency (250.0);
+            const int bHigh = refbands::bandForFrequency (4000.0);
+            std::snprintf (buf, sizeof (buf), "тёмный: низ %+.1f дБ, верх %+.1f дБ; белый: низ %+.1f дБ, верх %+.1f дБ",
+                           (double) pDark.eq[(size_t) bLow], (double) pDark.eq[(size_t) bHigh],
+                           (double) pBright.eq[(size_t) bLow], (double) pBright.eq[(size_t) bHigh]);
+            const float whiteTilt = pBright.eq[(size_t) bHigh] - pBright.eq[(size_t) bLow];
+            const float darkTilt = pDark.eq[(size_t) bHigh] - pDark.eq[(size_t) bLow];
+            check (whiteTilt - darkTilt > 12.0f,
+                   "Анализ: кривая тёмного шума завалена в ВЧ относительно белого (> 12 дБ)", buf);
+            check (whiteTilt > 5.0f && whiteTilt < 18.0f,
+                   "Анализ: белый шум даёт полосовой подъём ~+3 дБ/окт", buf);
+            char buf2[96];
+            std::snprintf (buf2, sizeof (buf2), "средняя мощность по полосам: белый %+.3f дБ, тёмный %+.3f дБ",
+                           curvePowerMeanDb (pBright), curvePowerMeanDb (pDark));
+            check (std::abs (curvePowerMeanDb (pBright)) < 0.05 && std::abs (curvePowerMeanDb (pDark)) < 0.05,
+                   "Анализ: кривая нормирована по энергии (средняя мощность 0 дБ)", buf2);
+        }
+
+        // ---- density / dynamics -------------------------------------------
+        const auto pSteady = analyzeSamples ("steady", makeWhiteNoise (srA, 3.0, 0.15f, 11u));
+        const auto pDyn = analyzeSamples ("dynamic", makeLevelNoise (srA, 4.0, 0.03f, 0.4f, 0.5, 12u));
+        check (pSteady.valid && pDyn.valid, "Анализ: ровный и динамичный сигналы читаются");
+        if (pSteady.valid && pDyn.valid)
+        {
+            char buf[192];
+            std::snprintf (buf, sizeof (buf), "ровный: размах %.1f дБ, плотность %.2f; динамичный: размах %.1f дБ, плотность %.2f",
+                           (double) pSteady.dynamicRangeDb, (double) pSteady.density,
+                           (double) pDyn.dynamicRangeDb, (double) pDyn.density);
+            check (pSteady.density > 0.85f && pSteady.dynamicRangeDb < 4.0f,
+                   "Анализ: ровный сигнал -> плотность ~1, динамика мала", buf);
+            check (pDyn.density < 0.35f && pDyn.dynamicRangeDb > 12.0f,
+                   "Анализ: ступени 22 дБ -> плотность низкая, динамика большая", buf);
+        }
+
+        // ---- progress + cancel --------------------------------------------
+        {
+            const juce::File progFile = tmpDir.getChildFile ("reftune_test_progress.wav");
+            const bool wrote = writeWavFile (progFile, srA, cMaj);
+            std::vector<float> progressSeen;
+            const auto pProg = ReferenceAnalyzer::analyzeFile (progFile, [&] (float f)
+            {
+                progressSeen.push_back (f);
+            });
+            bool sawPartial = false;
+            for (float f : progressSeen)
+                if (f > 0.02f && f < 0.98f)
+                    sawPartial = true;
+            char buf[128];
+            std::snprintf (buf, sizeof (buf), "вызовов %d, последний %.2f",
+                           (int) progressSeen.size(), progressSeen.empty() ? 0.0 : (double) progressSeen.back());
+            check (wrote && pProg.valid && ! progressSeen.empty() && progressSeen.back() >= 0.999f && sawPartial,
+                   "Анализ: прогресс идёт от 0 до 100%", buf);
+
+            const auto pCancel = ReferenceAnalyzer::analyzeFile (progFile, {}, [] { return true; });
+            check (! pCancel.valid && pCancel.error.isNotEmpty(),
+                   "Анализ: отмена возвращает ошибку без падения", pCancel.error.toStdString());
+            progFile.deleteFile();
+        }
+
+        // ---- JSON profile roundtrip ---------------------------------------
+        {
+            const juce::File jsonFile = tmpDir.getChildFile ("reftune_test_profile.json");
+            const bool saved = pC.valid && pC.saveToFile (jsonFile);
+            const auto loaded = ReferenceProfile::loadFromFile (jsonFile);
+            bool eqSame = loaded.valid && pC.valid;
+            if (eqSame)
+                for (int b = 0; b < refbands::kNumBands; ++b)
+                    if (std::abs (loaded.eq[(size_t) b] - pC.eq[(size_t) b]) > 0.01f)
+                        eqSame = false;
+            check (saved && loaded.valid && eqSame
+                       && loaded.keyIndex == pC.keyIndex && loaded.scaleIndex == pC.scaleIndex,
+                   "Профиль: JSON сохраняется и читается без потерь");
+            const auto broken = ReferenceProfile::fromJsonString ("{ broken json");
+            check (! broken.valid, "Профиль: битый JSON отклоняется");
+            jsonFile.deleteFile();
+        }
+
+        // ---- real MP3 (optional; skip if the file is absent) --------------
+        {
+            const char* envPath = std::getenv ("REFTUNE_TEST_MP3");
+            const juce::File mp3 = (envPath != nullptr && *envPath != 0)
+                ? juce::File (juce::String::fromUTF8 (envPath))
+                : juce::File ("C:/Users/Admin/Downloads/morgenshtern-cristal-amp-mojot.mp3");
+            if (mp3.existsAsFile())
+            {
+                const auto pMp3 = ReferenceAnalyzer::analyzeFile (mp3);
+                check (pMp3.valid, "MP3: реальный трек декодируется и анализируется",
+                       pMp3.error.toStdString());
+                if (pMp3.valid)
+                {
+                    char buf[256];
+                    std::snprintf (buf, sizeof (buf),
+                                   "%s %s, %.1f BPM, яркость %.0f Гц, плотность %.2f, размах %.1f дБ, стиль %s, ср.мощн. %+.2f дБ",
+                                   ReferenceAnalyzer::getKeyName (pMp3.keyIndex).toRawUTF8(),
+                                   ReferenceAnalyzer::getScaleName (pMp3.scaleIndex).toRawUTF8(),
+                                   (double) pMp3.bpm, (double) pMp3.brightnessHz,
+                                   (double) pMp3.density, (double) pMp3.dynamicRangeDb,
+                                   ReferenceAnalyzer::getTuneStyleName (pMp3.tuneStylePreset).toRawUTF8(),
+                                   curvePowerMeanDb (pMp3));
+                    bool eqOk = true;
+                    for (int b = 0; b < refbands::kNumBands; ++b)
+                        if (! std::isfinite (pMp3.eq[(size_t) b]) || pMp3.eq[(size_t) b] < -40.01f || pMp3.eq[(size_t) b] > 40.01f)
+                            eqOk = false;
+                    check (pMp3.bpm > 50.0f && pMp3.bpm < 220.0f
+                               && pMp3.brightnessHz > 100.0f
+                               && pMp3.density >= 0.0f && pMp3.density <= 1.0f
+                               && eqOk,
+                           "MP3: поля профиля заполнены и кривая в диапазоне ±40 дБ", buf);
+                    std::printf ("       MP3-анализ: %s\n", buf);
+                }
+            }
+            else
+            {
+                std::printf ("       MP3-тест пропущен: файл не найден (%s)\n", mp3.getFullPathName().toRawUTF8());
+            }
+        }
+    }
+
+    // ---- Fx G: MatchEQ follows the reference curve ------------------------
+    {
+        const auto in = makeTwoTone (sr, 2.5, 250.0, 0.2, 4000.0, 0.05);
+        const auto bypass = runFx (sr, in, 512, 1, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        float refBands[refbands::kNumBands] {};
+        const int lowBand = refbands::bandForFrequency (250.0);
+        const int highBand = refbands::bandForFrequency (4000.0);
+        for (int b = lowBand - 1; b <= lowBand + 1; ++b)
+            refBands[b] = -8.0f;
+        for (int b = highBand - 1; b <= highBand + 1; ++b)
+            refBands[b] = 12.0f;
+
+        bool curveValid = false;
+        const auto matched = runFxMatchEq (sr, in, 512, 1, refBands, &curveValid);
+        check (! matched.bad, "MatchEQ: нет NaN/Inf");
+
+        const int start = (int) (1.3 * sr) + matched.latency;
+        const int len = (int) (1.0 * sr);
+        const double bypassRatio = dbRatio (tonePower (bypass.out[0], start, len, sr, 4000.0),
+                                            tonePower (bypass.out[0], start, len, sr, 250.0));
+        const double matchedRatio = dbRatio (tonePower (matched.out[0], start, len, sr, 4000.0),
+                                             tonePower (matched.out[0], start, len, sr, 250.0));
+        char buf[160];
+        std::snprintf (buf, sizeof (buf), "ВЧ/НЧ: обход %+.2f дБ -> MatchEQ %+.2f дБ (сдвиг %+.2f дБ)",
+                       bypassRatio, matchedRatio, matchedRatio - bypassRatio);
+        check (matchedRatio - bypassRatio > 6.0,
+               "MatchEQ: поднимает ВЧ и приглушает НЧ по кривой референса (> 6 дБ)", buf);
+        check (curveValid, "VoiceFx: кривая голоса доступна после звука (≥ 8 кадров)");
     }
 
     std::printf ("\nИтог: проверок %d, провалено %d\n", gChecks, gFailures);

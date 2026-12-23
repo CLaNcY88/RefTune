@@ -25,7 +25,9 @@ namespace refbands
 
     // rawDb[] holds band levels in dB; valid[i] tells whether band i had any
     // spectral bins. Missing bands are filled from their neighbours, then the
-    // curve is normalised so the mean over bands 7..26 is 0 dB and clamped.
+    // curve is normalised so the average band power over bands 7..26 is 0 dB
+    // (energy-domain mean: a sparse voice and a full mix stay comparable in
+    // MatchEQ) and clamped.
     inline void fillGapsAndNormalise (const float* rawDb, const bool* valid, float* outDb)
     {
         int first = -1;
@@ -44,26 +46,27 @@ namespace refbands
             filled[i] = rawDb[first];
 
         float last = rawDb[first];
-        double sum = 0.0;
-        int n = 0;
         for (int i = first; i < kNumBands; ++i)
         {
             if (valid[i])
-            {
                 last = rawDb[i];
-                if (i >= kMeanFirst && i <= kMeanLast)
-                {
-                    sum += (double) last;
-                    ++n;
-                }
-            }
             filled[i] = last;
         }
 
-        const float mean = n > 0 ? (float) (sum / (double) n) : 0.0f;
+        double powerSum = 0.0;
+        int n = 0;
+        for (int i = kMeanFirst; i <= kMeanLast; ++i)
+        {
+            powerSum += std::pow (10.0, (double) filled[i] / 10.0);
+            ++n;
+        }
+
+        const float meanDb = (n > 0 && powerSum > 1.0e-300)
+                                 ? (float) (10.0 * std::log10 (powerSum / (double) n))
+                                 : 0.0f;
         for (int i = 0; i < kNumBands; ++i)
         {
-            const float v = filled[i] - mean;
+            const float v = filled[i] - meanDb;
             outDb[i] = v < -40.0f ? -40.0f : (v > 40.0f ? 40.0f : v);
         }
     }
