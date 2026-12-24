@@ -82,10 +82,13 @@ if(REFTUNE_BUILD_TESTS)
         tests/EngineTest.cpp
         Source/AutoTuneEngine.cpp
         Source/VoiceFx.cpp
-        Source/ReferenceAnalyzer.cpp)
+        Source/ReferenceAnalyzer.cpp
+        Source/PluginProcessor.cpp
+        tests/TestStubs.cpp)
     target_include_directories(RefTuneEngineTest PRIVATE Source)
-    target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1)
+    target_compile_definitions(RefTuneEngineTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_MODAL_LOOPS_PERMITTED=1 REFTUNE_TEST_NO_EDITOR=1)
     target_link_libraries(RefTuneEngineTest PRIVATE
+        juce::juce_audio_processors
         juce::juce_audio_formats
         juce::juce_dsp
         juce::juce_audio_basics

@@ -3,6 +3,7 @@
 // Run:   build\RefTuneEngineTest_artefacts\Release\RefTuneEngineTest.exe
 
 #include "AutoTuneEngine.h"
+#include "PluginProcessor.h"
 #include "ReferenceAnalyzer.h"
 #include "VoiceFx.h"
 
@@ -1086,6 +1087,203 @@ int main()
         check (matchedRatio - bypassRatio > 6.0,
                "MatchEQ: поднимает ВЧ и приглушает НЧ по кривой референса (> 6 дБ)", buf);
         check (curveValid, "VoiceFx: кривая голоса доступна после звука (≥ 8 кадров)");
+    }
+
+    // ---- Stage 4: processor state (profile apply, save/load) ---------------
+    {
+        juce::ScopedJuceInitialiser_GUI juceInit;
+
+        auto readParams = [] (RefTuneAudioProcessor& p)
+        {
+            std::vector<float> v;
+            for (const char* id : { refid::retune, refid::correction, refid::formant,
+                                    refid::warmth, refid::air, refid::comp,
+                                    refid::key, refid::scale, refid::preset })
+                v.push_back (p.apvts.getRawParameterValue (id)->load());
+            return v;
+        };
+        auto setParam = [] (RefTuneAudioProcessor& p, const char* id, float value)
+        {
+            if (auto* param = p.apvts.getParameter (id))
+                param->setValueNotifyingHost (param->convertTo0to1 (value));
+        };
+        auto near = [] (float a, float b, float tol = 0.02f) { return std::abs (a - b) <= tol; };
+        auto pump = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (80); };
+
+        ReferenceProfile prof;
+        prof.valid = true;
+        prof.sourcePath = "D:/Music/ref-test.wav";
+        prof.fileName = "ref-test.wav";
+        prof.keyIndex = 7;        // G
+        prof.scaleIndex = 5;      // Phrygian
+        prof.bpm = 70.0f;
+        prof.brightnessHz = 1000.0f;
+        prof.density = 0.42f;
+        prof.tuneStylePreset = 4; // Soft
+        for (int b = 0; b < refbands::kNumBands; ++b)
+            prof.eq[(size_t) b] = (float) (b - 15) * 0.5f;
+
+        // 1) Reference profile -> knobs / key / scale / style / MatchEQ.
+        {
+            RefTuneAudioProcessor p;
+            p.setReferenceProfile (prof, true);
+            p.applyReferenceProfile();
+            const auto v = readParams (p);
+            char buf[320];
+            std::snprintf (buf, sizeof (buf),
+                           "Retune %.1f, Коррекция %.1f, Формант %.1f, Тепло %.2f, Воздух %.1f, Компресс %.1f, key %d, scale %d, preset %d, MatchEQ %d",
+                           v[0], v[1], v[2], v[3], v[4], v[5],
+                           (int) std::lround (v[6]), (int) std::lround (v[7]), (int) std::lround (v[8]),
+                           (int) p.isMatchEqEnabled());
+            const bool ok = near (v[0], 45.0f) && near (v[1], 90.0f) && near (v[2], -1.0f)
+                         && near (v[3], 44.5f) && near (v[4], 5.0f) && near (v[5], 31.0f)
+                         && (int) std::lround (v[6]) == 7 && (int) std::lround (v[7]) == 5
+                         && (int) std::lround (v[8]) == 4 && p.isMatchEqEnabled()
+                         && p.getVoiceFx().isMatchEqEnabled()
+                         && p.getReferenceFilePath() == prof.sourcePath;
+            check (ok, "Процессор: профиль применяет Soft, G Phrygian, ручки и MatchEQ", buf);
+            pump();
+        }
+
+        // 2-3) Manual knob edits + profile/path/MatchEQ survive save -> load.
+        {
+            RefTuneAudioProcessor p1;
+            p1.setReferenceProfile (prof, true);
+            p1.applyReferenceProfile();
+            setParam (p1, refid::retune, 12.0f);
+            setParam (p1, refid::correction, 77.0f);
+            setParam (p1, refid::formant, 2.0f);
+            setParam (p1, refid::warmth, 33.0f);
+            setParam (p1, refid::air, 18.0f);
+            setParam (p1, refid::comp, 41.0f);
+            // Let the async "manual edit -> Custom preset" callback run before saving.
+            pump();
+            juce::MemoryBlock savedState;
+            p1.getStateInformation (savedState);
+
+            RefTuneAudioProcessor p2;
+            p2.setStateInformation (savedState.getData(), (int) savedState.getSize());
+            pump();
+            const auto v = readParams (p2);
+            const bool knobsOk = near (v[0], 12.0f) && near (v[1], 77.0f) && near (v[2], 2.0f)
+                              && near (v[3], 33.0f) && near (v[4], 18.0f) && near (v[5], 41.0f)
+                              && (int) std::lround (v[8]) == RefTuneAudioProcessor::presetCustomIndex;
+            char buf[256];
+            std::snprintf (buf, sizeof (buf),
+                           "Retune %.1f, Коррекция %.1f, Формант %.1f, Тепло %.1f, Воздух %.1f, Компресс %.1f, preset %d",
+                           v[0], v[1], v[2], v[3], v[4], v[5], (int) std::lround (v[8]));
+            check (knobsOk, "Состояние: ручные правки ручек переживают сохранение/загрузку", buf);
+
+            const auto restored = p2.getReferenceProfile();
+            bool eqOk = restored.valid;
+            for (int b = 0; b < refbands::kNumBands && eqOk; ++b)
+                if (std::abs (restored.eq[(size_t) b] - prof.eq[(size_t) b]) > 0.01f)
+                    eqOk = false;
+            const bool profileOk = eqOk && restored.fileName == prof.fileName
+                                && restored.keyIndex == 7 && restored.scaleIndex == 5
+                                && restored.tuneStylePreset == 4
+                                && p2.getReferenceFilePath() == prof.sourcePath
+                                && p2.isMatchEqEnabled() && p2.getVoiceFx().isMatchEqEnabled();
+            std::snprintf (buf, sizeof (buf), "профиль %d, кривая %d, путь «%s», MatchEQ %d",
+                           (int) restored.valid, (int) eqOk, p2.getReferenceFilePath().toRawUTF8(),
+                           (int) p2.isMatchEqEnabled());
+            check (profileOk, "Состояние: профиль, путь референса и MatchEQ восстанавливаются", buf);
+        }
+
+        // 4) State with preset = built-in Soft (4) but custom-edited knobs: loading it
+        //    must not let a queued preset callback reset the restored knobs to defaults.
+        {
+            juce::MemoryBlock softEdited;
+            {
+                RefTuneAudioProcessor p1;
+                p1.setReferenceProfile (prof, true);
+                p1.applyReferenceProfile();     // preset = 4 (Soft), Тепло 44.5
+                setParam (p1, refid::warmth, 22.0f);
+                setParam (p1, refid::retune, 15.0f);
+                p1.getStateInformation (softEdited); // async "Custom" switch has not run yet
+                pump();
+            }
+            RefTuneAudioProcessor p2;
+            p2.setStateInformation (softEdited.getData(), (int) softEdited.getSize());
+            pump();
+            const auto v = readParams (p2);
+            char buf[200];
+            std::snprintf (buf, sizeof (buf), "после загрузки: Retune %.1f (ожид. 15), Тепло %.1f (ожид. 22), preset %d",
+                           v[0], v[3], (int) std::lround (v[8]));
+            check (near (v[0], 15.0f) && near (v[3], 22.0f),
+                   "Состояние: отложенный колбэк пресета не сбрасывает восстановленные ручки", buf);
+        }
+
+        // 5) MatchEQ switched off stays off after save/load.
+        {
+            RefTuneAudioProcessor p1;
+            p1.setReferenceProfile (prof, true);
+            p1.applyReferenceProfile();
+            p1.setMatchEqEnabled (false);
+            juce::MemoryBlock st;
+            p1.getStateInformation (st);
+            RefTuneAudioProcessor p2;
+            p2.setStateInformation (st.getData(), (int) st.getSize());
+            pump();
+            const bool ok = ! p2.isMatchEqEnabled() && ! p2.getVoiceFx().isMatchEqEnabled()
+                         && p2.getReferenceProfile().valid;
+            check (ok, "Состояние: выключенный MatchEQ остаётся выключенным после загрузки",
+                   std::string ("MatchEQ ") + (p2.isMatchEqEnabled() ? "вкл" : "выкл"));
+        }
+
+        // 6) MatchEQ cannot be enabled while no reference profile is loaded.
+        {
+            RefTuneAudioProcessor p;
+            p.setMatchEqEnabled (true);
+            check (! p.isMatchEqEnabled() && ! p.getVoiceFx().isMatchEqEnabled(),
+                   "Процессор: MatchEQ не включается без профиля",
+                   std::string ("MatchEQ ") + (p.isMatchEqEnabled() ? "вкл" : "выкл"));
+        }
+
+        // 7) Broken profileJson in the saved state must not crash and must disable MatchEQ.
+        {
+            RefTuneAudioProcessor p1;
+            p1.setReferenceProfile (prof, true);
+            p1.applyReferenceProfile();
+            juce::MemoryBlock raw;
+            p1.getStateInformation (raw);
+            juce::MemoryBlock broken;
+            bool edited = false;
+            if (auto xml = juce::AudioProcessor::getXmlFromBinary (raw.getData(), (int) raw.getSize()))
+            {
+                xml->setAttribute ("profileJson", "{broken json");
+                juce::AudioProcessor::copyXmlToBinary (*xml, broken);
+                edited = true;
+            }
+            RefTuneAudioProcessor p2;
+            if (edited)
+                p2.setStateInformation (broken.getData(), (int) broken.getSize());
+            pump();
+            const bool ok = edited && ! p2.isMatchEqEnabled() && ! p2.getVoiceFx().isMatchEqEnabled()
+                         && ! p2.getReferenceProfile().valid;
+            check (ok, "Состояние: битый profileJson не роняет плагин и выключает MatchEQ",
+                   std::string ("профиль ") + (p2.getReferenceProfile().valid ? "валиден" : "сброшен")
+                       + ", MatchEQ " + (p2.isMatchEqEnabled() ? "вкл" : "выкл"));
+        }
+
+        // 8) Garbage state data is ignored, parameters stay intact.
+        {
+            RefTuneAudioProcessor p;
+            setParam (p, refid::retune, 25.0f);
+            pump();
+            const float before = readParams (p)[0];
+            const char junk[] = "this is not a RefTune state";
+            p.setStateInformation (junk, (int) sizeof (junk));
+            const char junk2[] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+            p.setStateInformation (junk2, (int) sizeof (junk2));
+            p.setStateInformation (nullptr, 0);
+            const float after = readParams (p)[0];
+            char buf[128];
+            std::snprintf (buf, sizeof (buf), "Retune до %.1f, после %.1f", before, after);
+            check (near (before, 25.0f) && near (after, 25.0f),
+                   "Состояние: мусорные данные игнорируются, ручки не меняются", buf);
+            pump();
+        }
     }
 
     std::printf ("\nИтог: проверок %d, провалено %d\n", gChecks, gFailures);

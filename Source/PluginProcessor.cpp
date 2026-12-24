@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
+#ifndef REFTUNE_TEST_NO_EDITOR
 #include "PluginEditor.h"
+#endif
 
 namespace
 {
@@ -389,7 +391,11 @@ void RefTuneAudioProcessor::setStateInformation (const void* data, int sizeInByt
 // ---------------------------------------------------------------------------
 juce::AudioProcessorEditor* RefTuneAudioProcessor::createEditor()
 {
+#ifndef REFTUNE_TEST_NO_EDITOR
     return new RefTuneAudioProcessorEditor (*this);
+#else
+    return nullptr;
+#endif
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
